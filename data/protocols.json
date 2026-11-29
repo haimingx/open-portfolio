@@ -272,7 +272,6 @@
  "communityv3": [
   "ape",
   "arb",
-  "arc",
   "avax",
   "base",
   "bsc",
@@ -291,6 +290,7 @@
   "stable",
   "tempo",
   "uni",
+  "xdc",
   "xlayer"
  ],
  "compound": [
@@ -786,7 +786,6 @@
   "sonic"
  ],
  "makerdao": [
-  "arb",
   "avax",
   "base",
   "bsc",
@@ -1490,7 +1489,6 @@
   "arc",
   "avax",
   "base",
-  "bob",
   "bsc",
   "eth",
   "hood",
