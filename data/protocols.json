@@ -741,10 +741,11 @@
  ],
  "makerdao": [
   "arb",
-  "base",
-  "bera",
+  "avax",
+  "bsc",
   "eth",
-  "merlin",
+  "matic",
+  "mnt",
   "op"
  ],
  "maple": [
@@ -1256,7 +1257,6 @@
  "topazdex": [
   "arc",
   "base",
-  "bsc",
   "eth",
   "hood",
   "op"
@@ -1440,6 +1440,7 @@
   "arc",
   "avax",
   "base",
+  "bob",
   "bsc",
   "eth",
   "hood",
