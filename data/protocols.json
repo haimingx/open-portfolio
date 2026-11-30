@@ -242,7 +242,9 @@
   "ape",
   "arb",
   "avax",
+  "base",
   "metis",
+  "mode",
   "plume",
   "sonic"
  ],
@@ -742,9 +744,13 @@
  "makerdao": [
   "arb",
   "avax",
+  "base",
   "bsc",
   "eth",
+  "hood",
   "matic",
+  "merlin",
+  "metis",
   "mnt",
   "op"
  ],
@@ -1440,6 +1446,7 @@
   "arc",
   "avax",
   "base",
+  "bera",
   "bob",
   "bsc",
   "eth",
