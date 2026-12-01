@@ -129,6 +129,10 @@
  "apechainstake": [
   "ape"
  ],
+ "apechurch": [
+  "ape",
+  "bsc"
+ ],
  "avantis": [
   "base"
  ],
@@ -184,6 +188,7 @@
   "bera",
   "bsc",
   "eth",
+  "frax",
   "hood",
   "hyper",
   "monad",
@@ -243,9 +248,12 @@
   "arb",
   "avax",
   "base",
+  "ink",
+  "matic",
   "metis",
   "mode",
   "plume",
+  "scrl",
   "sonic"
  ],
  "capfinance": [
@@ -745,14 +753,15 @@
   "arb",
   "avax",
   "base",
+  "bera",
   "bsc",
   "eth",
   "hood",
   "matic",
   "merlin",
-  "metis",
   "mnt",
-  "op"
+  "op",
+  "taiko"
  ],
  "maple": [
   "arb",
@@ -1417,6 +1426,7 @@
   "hyper",
   "ink",
   "monad",
+  "plasma",
   "sonic",
   "tempo",
   "xlayer"
@@ -1446,8 +1456,6 @@
   "arc",
   "avax",
   "base",
-  "bera",
-  "bob",
   "bsc",
   "eth",
   "hood",
