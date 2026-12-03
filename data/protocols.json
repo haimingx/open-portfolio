@@ -142,6 +142,9 @@
   "ape",
   "bsc"
  ],
+ "apespredict": [
+  "ape"
+ ],
  "avantis": [
   "base"
  ],
@@ -797,9 +800,20 @@
   "sonic"
  ],
  "makerdao": [
+  "arb",
+  "avax",
+  "bera",
+  "bsc",
+  "celo",
   "eth",
+  "hood",
   "kava",
   "linea",
+  "matic",
+  "merlin",
+  "metis",
+  "mnt",
+  "op",
   "sonic"
  ],
  "maple": [
@@ -1534,6 +1548,7 @@
   "arc",
   "avax",
   "base",
+  "bob",
   "bsc",
   "eth",
   "hood",
