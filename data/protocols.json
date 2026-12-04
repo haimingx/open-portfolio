@@ -95,8 +95,11 @@
   "base",
   "bera",
   "bsc",
+  "celo",
   "citrea",
+  "core",
   "eth",
+  "frax",
   "fuse",
   "g0",
   "hood",
@@ -113,7 +116,10 @@
   "plasma",
   "rsk",
   "scrl",
+  "soneium",
   "sonic",
+  "stable",
+  "taiko",
   "uni",
   "world",
   "xdc",
@@ -122,8 +128,11 @@
  "alchemix3": [
   "arb",
   "base",
+  "bsc",
   "eth",
-  "op"
+  "hyper",
+  "op",
+  "rsk"
  ],
  "anzen": [
   "avax",
@@ -266,13 +275,17 @@
   "avax",
   "base",
   "ink",
+  "kava",
+  "linea",
   "matic",
   "metis",
   "mnt",
   "mode",
+  "op",
   "plume",
   "scrl",
-  "sonic"
+  "sonic",
+  "xlayer"
  ],
  "capfinance": [
   "arb",
@@ -320,6 +333,7 @@
  "compound": [
   "ape",
   "arb",
+  "arc",
   "avax",
   "b2",
   "base",
@@ -333,12 +347,14 @@
   "eth",
   "fuse",
   "hood",
+  "ink",
   "kava",
   "linea",
   "manta",
   "matic",
   "merlin",
   "metis",
+  "mnt",
   "mode",
   "monad",
   "op",
@@ -350,6 +366,7 @@
   "sonic",
   "story",
   "taiko",
+  "tempo",
   "uni",
   "wemix",
   "world",
@@ -492,7 +509,6 @@
   "soneium",
   "sonic",
   "stable",
-  "taiko",
   "tempo",
   "uni",
   "world",
@@ -742,6 +758,10 @@
  "hive": [
   "b2"
  ],
+ "hydromarkets": [
+  "arc",
+  "base"
+ ],
  "kelpdao": [
   "arb",
   "avax",
@@ -753,8 +773,7 @@
   "hyper"
  ],
  "kodiak": [
-  "bera",
-  "hood"
+  "bera"
  ],
  "lido": [
   "arb",
@@ -801,20 +820,11 @@
  ],
  "makerdao": [
   "arb",
-  "avax",
-  "bera",
-  "bsc",
   "celo",
   "eth",
   "hood",
-  "kava",
-  "linea",
   "matic",
-  "merlin",
-  "metis",
-  "mnt",
-  "op",
-  "sonic"
+  "op"
  ],
  "maple": [
   "arb",
@@ -890,7 +900,6 @@
   "op",
   "scrl",
   "sonic",
-  "tempo",
   "wemix",
   "world",
   "xlayer"
@@ -952,6 +961,7 @@
   "hood",
   "matic",
   "metis",
+  "mnt",
   "op",
   "plasma",
   "sonic",
@@ -984,12 +994,10 @@
   "linea",
   "matic",
   "metis",
-  "mnt",
   "mode",
   "monad",
   "op",
   "plasma",
-  "sonic",
   "xdc"
  ],
  "pancakeswap": [
@@ -1084,7 +1092,12 @@
   "hood"
  ],
  "peapods2": [
-  "bera"
+  "arb",
+  "base",
+  "bera",
+  "bsc",
+  "eth",
+  "sonic"
  ],
  "pendle2": [
   "arb",
@@ -1152,13 +1165,11 @@
   "cyber",
   "eth",
   "kava",
-  "linea",
   "manta",
   "matic",
   "mnt",
   "op",
-  "sonic",
-  "xlayer"
+  "sonic"
  ],
  "ramses": [
   "avax",
@@ -1248,6 +1259,7 @@
   "ink",
   "kava",
   "linea",
+  "manta",
   "matic",
   "metis",
   "mnt",
@@ -1327,7 +1339,6 @@
  ],
  "thales": [
   "arb",
-  "avax",
   "base",
   "bsc",
   "cro",
@@ -1548,14 +1559,17 @@
   "arc",
   "avax",
   "base",
+  "bera",
   "bob",
   "bsc",
   "eth",
+  "fuse",
   "hood",
   "hyper",
   "ink",
   "katana",
   "linea",
+  "matic",
   "monad",
   "op",
   "plasma",
