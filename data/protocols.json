@@ -269,6 +269,9 @@
  "benqi": [
   "avax"
  ],
+ "berahub": [
+  "bera"
+ ],
  "camelot": [
   "ape",
   "arb",
@@ -820,10 +823,14 @@
  ],
  "makerdao": [
   "arb",
+  "base",
+  "bsc",
   "celo",
   "eth",
   "hood",
   "matic",
+  "metis",
+  "mnt",
   "op"
  ],
  "maple": [
@@ -873,6 +880,10 @@
   "xlayer"
  ],
  "mnteth": [
+  "eth"
+ ],
+ "moola": [
+  "celo",
   "eth"
  ],
  "moonwell": [
@@ -1087,9 +1098,14 @@
   "world"
  ],
  "peapods": [
+  "arb",
   "base",
   "bera",
-  "hood"
+  "bsc",
+  "eth",
+  "hood",
+  "mode",
+  "sonic"
  ],
  "peapods2": [
   "arb",
@@ -1562,6 +1578,7 @@
   "bera",
   "bob",
   "bsc",
+  "celo",
   "eth",
   "fuse",
   "hood",
@@ -1718,11 +1735,6 @@
   "sonic",
   "xdc",
   "xlayer"
- ],
- "yel": [
-  "base",
-  "bera",
-  "hood"
  ],
  "yieldbasis": [
   "arb",
