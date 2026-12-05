@@ -823,18 +823,10 @@
  ],
  "makerdao": [
   "arb",
-  "avax",
-  "base",
-  "bera",
-  "bsc",
   "celo",
   "eth",
   "hood",
-  "matic",
-  "mnt",
-  "op",
-  "taiko",
-  "world"
+  "matic"
  ],
  "maple": [
   "arb",
