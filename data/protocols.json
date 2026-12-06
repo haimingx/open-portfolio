@@ -824,17 +824,13 @@
  "makerdao": [
   "arb",
   "avax",
-  "base",
   "bsc",
   "celo",
   "eth",
   "hood",
-  "linea",
   "matic",
   "mnt",
   "op",
-  "sonic",
-  "taiko",
   "world"
  ],
  "maple": [
