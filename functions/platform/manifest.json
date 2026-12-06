@@ -5,7 +5,7 @@
   "balance.api.user.pool_balance_list": "014162ffb2f4982b290761162dab20d22c2f35bab6735dbfea3d3481fa59ebb2",
   "balance.etl.contract_to_pool": "e0ed5c63f551b6a0c33e7f470c1856d49b50360d388bafe976615df30f5d290a",
   "balance.etl.event_to_balance_event": "b618e731f1bb11d3fd29b514e94265655a57fd40e2b99979a3f2a20bf576abd4",
-  "balance.etl.event_to_proxy_owner": "bd86b48fe0194be2682e758ef9ab9d5056f432f38ccf01581c6afff4cd9ac040",
+  "balance.etl.event_to_proxy_owner": "f141397485add0ef0fb847c6ac6df8e802ed0234cbd7c8edd31bc101a182ba27",
   "balance.etl.get_owner_pool_balance": "8cc593e5c88dff7270b6583d4f06f614bace03352ea3892c265c62d9f019c122",
   "balance.etl.pool_raw_balance_to_pool_balance": "0c8c9cc458968c96e48de67543e78037e9cf27b8d87606992b12d6cb836dbd82",
   "balance.etl.trace_to_balance_trace": "26fb8290bf243385625c8fc1af732c06f391e31059c4179f2e0630cebd2ffd67",
