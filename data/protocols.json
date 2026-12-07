@@ -10,7 +10,6 @@
  ],
  "aave2": [
   "arb",
-  "avax",
   "bsc",
   "eth",
   "matic"
@@ -823,17 +822,11 @@
  ],
  "makerdao": [
   "arb",
-  "avax",
-  "base",
   "bsc",
   "celo",
   "eth",
   "hood",
-  "matic",
-  "mnt",
-  "op",
-  "taiko",
-  "world"
+  "matic"
  ],
  "maple": [
   "arb",
