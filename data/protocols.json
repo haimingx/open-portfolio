@@ -823,17 +823,15 @@
  ],
  "makerdao": [
   "arb",
+  "avax",
+  "base",
   "bsc",
   "celo",
-  "cro",
   "eth",
   "hood",
-  "linea",
   "matic",
-  "metis",
   "mnt",
-  "op",
-  "sonic"
+  "op"
  ],
  "maple": [
   "arb",
