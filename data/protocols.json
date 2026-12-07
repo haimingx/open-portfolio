@@ -10,6 +10,7 @@
  ],
  "aave2": [
   "arb",
+  "avax",
   "bsc",
   "eth",
   "matic"
@@ -824,9 +825,15 @@
   "arb",
   "bsc",
   "celo",
+  "cro",
   "eth",
   "hood",
-  "matic"
+  "linea",
+  "matic",
+  "metis",
+  "mnt",
+  "op",
+  "sonic"
  ],
  "maple": [
   "arb",
