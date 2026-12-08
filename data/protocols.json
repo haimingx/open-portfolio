@@ -830,6 +830,7 @@
   "eth",
   "hood",
   "matic",
+  "metis",
   "mnt",
   "op"
  ],
@@ -1576,6 +1577,7 @@
   "avax",
   "base",
   "bera",
+  "bob",
   "bsc",
   "celo",
   "eth",
