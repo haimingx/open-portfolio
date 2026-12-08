@@ -827,12 +827,17 @@
   "base",
   "bsc",
   "celo",
+  "cro",
   "eth",
   "hood",
+  "linea",
   "matic",
   "metis",
   "mnt",
-  "op"
+  "op",
+  "sonic",
+  "taiko",
+  "world"
  ],
  "maple": [
   "arb",
@@ -1577,7 +1582,6 @@
   "avax",
   "base",
   "bera",
-  "bob",
   "bsc",
   "celo",
   "eth",
