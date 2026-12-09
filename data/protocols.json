@@ -822,22 +822,15 @@
   "sonic"
  ],
  "makerdao": [
-  "arb",
   "avax",
   "base",
   "bsc",
   "celo",
-  "cro",
   "eth",
   "hood",
-  "linea",
   "matic",
-  "metis",
   "mnt",
-  "op",
-  "sonic",
-  "taiko",
-  "world"
+  "op"
  ],
  "maple": [
   "arb",
