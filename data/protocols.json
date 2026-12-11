@@ -832,12 +832,10 @@
  ],
  "makerdao": [
   "arb",
-  "bera",
   "celo",
   "eth",
   "hood",
-  "matic",
-  "op"
+  "matic"
  ],
  "maple": [
   "arb",
