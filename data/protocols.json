@@ -832,10 +832,16 @@
  ],
  "makerdao": [
   "arb",
+  "avax",
+  "bsc",
   "celo",
+  "cro",
   "eth",
   "hood",
-  "matic"
+  "linea",
+  "matic",
+  "mnt",
+  "op"
  ],
  "maple": [
   "arb",
