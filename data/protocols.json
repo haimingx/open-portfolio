@@ -831,14 +831,12 @@
   "sonic"
  ],
  "makerdao": [
-  "arb",
   "avax",
+  "base",
   "bsc",
   "celo",
-  "cro",
   "eth",
   "hood",
-  "linea",
   "matic",
   "mnt",
   "op"
