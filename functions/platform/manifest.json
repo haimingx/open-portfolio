@@ -155,6 +155,7 @@
   "balance.parse.fxprotocol.yield.leveraged": "748bc182b8a63c7143e2a1e3d6366a483c9c929c5d75df971a9c8070b2fc1862",
   "balance.parse.fxprotocol.yield.leveraged.v2": "4e8fcae5076911b7f626aa866d47ef5edf5cb69f146965caf989d12a6482c64f",
   "balance.parse.fxprotocol.yield.stability": "1be5439e3282732bf28b673391c7ac1f82be9416554b85e79055ace838c72648",
+  "balance.parse.geezonape.staked": "a809943e857acc00be4f0827719b9ffb3a204b7e3044d7a06994c193718ff690",
   "balance.parse.gliquid.reward": "aece1fca4b985339093d40f5d383be7dfffdaf9c116be2de2b3187b63a35562c",
   "balance.parse.gmx.deposit": "1872116b29b4d501c895a8b683bf2822e096175d9f429ba9be3bccffde5f388c",
   "balance.parse.gmx.perpetual": "8fc9477576d7d0a10a4392d2584b0c592562c5011c4b52cfd40f278bc5350e81",
@@ -606,12 +607,12 @@
   "price.token_parse.parse.venice_sdiem": "a82c67084a6a671d412f45354386503a1b88a9a8c7e89d48a5f61c28349f9484",
   "price.token_parse.parse.venice_svvv": "59802098ae8291944a3efa05f3d590654cb86d80bb946e23d052f77423fb611b",
   "price.token_parse.parse.wildcat_market_token": "3061a9cb8b2adbf2edfe0ac1d8529f0e28d75f2e641d3a13362825f44f3dc58f",
-  "price.token_parse.parse.wrapped_native_token": "9ddbb72ea8a688bfa43269b738117c5ccd20277d5105459452292987eda3984d",
+  "price.token_parse.parse.wrapped_native_token": "8f18b49a0ec1dc3f01cb5a430c19b6450ee3ee0bb28ebc43c0c5c43e121f168e",
   "price.token_parse.parse.wrapper_token": "2856e40efcf79287a9c8b6094136773cbec986f8fdc68abc1d2f5a4880297fe7",
   "price.token_parse.parse.yearn_token": "d08bf4d03d9ea20b909c796fe9961bb3d0619e49d2d9b87f48d79e7f5009b15b",
   "price.token_parse.parse.yearn2_token": "3165c9e681ba597a85f5737da98fe08b532f8b095ca344974fbd0656b5b33563",
   "price.token_parse.parse.yieldbasis_lt_token": "f16e8070ea20b5571884e79135eb02a03288d9d63fb2f9b7eabe18e4a2deca7c",
   "price.token_parse.parse.zama_operator_staking": "0310b91ff370e961d7df0dc44d915cb4b9f7bf913f9ecff08bdb8fc53102012e",
   "price.token_parse.trace_to_token_parse_rate": "39f2e45b7da8a555379834e1be4df7081a03f463051711b9dbc305c391d0a51d",
-  "price.token_parse.trace_to_token_parse_rate_router": "e89a54119cc661737d3660517c5360fd34e79a1f2d9818dfa0c870bae1b0a529"
+  "price.token_parse.trace_to_token_parse_rate_router": "ab627786715dad7c951e8bed57f1c37a6166a7f0be17f6a20ef2a7173905c1c8"
 }
