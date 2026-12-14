@@ -842,7 +842,6 @@
   "matic",
   "metis",
   "op",
-  "taiko",
   "world"
  ],
  "maple": [
@@ -1594,6 +1593,7 @@
   "avax",
   "base",
   "bera",
+  "bob",
   "bsc",
   "celo",
   "eth",
