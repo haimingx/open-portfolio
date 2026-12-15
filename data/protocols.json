@@ -13,7 +13,8 @@
   "avax",
   "bsc",
   "eth",
-  "matic"
+  "matic",
+  "opbnb"
  ],
  "aave3": [
   "arb",
@@ -44,6 +45,7 @@
   "mode",
   "monad",
   "op",
+  "opbnb",
   "plasma",
   "plume",
   "rsk",
@@ -248,6 +250,7 @@
   "mode",
   "monad",
   "op",
+  "opbnb",
   "plasma",
   "rsk",
   "scrl",
@@ -286,6 +289,7 @@
   "mnt",
   "mode",
   "op",
+  "opbnb",
   "plume",
   "scrl",
   "sonic",
@@ -312,7 +316,8 @@
  ],
  "chainlink": [
   "eth",
-  "matic"
+  "matic",
+  "opbnb"
  ],
  "charmfi": [
   "arb",
@@ -327,6 +332,7 @@
   "linea",
   "matic",
   "op",
+  "opbnb",
   "scrl"
  ],
  "communityv3": [
@@ -363,6 +369,7 @@
   "mode",
   "monad",
   "op",
+  "opbnb",
   "plume",
   "ron",
   "rsk",
@@ -427,6 +434,7 @@
   "mode",
   "monad",
   "op",
+  "opbnb",
   "plasma",
   "plume",
   "ron",
@@ -511,6 +519,7 @@
   "mode",
   "monad",
   "op",
+  "opbnb",
   "plasma",
   "plume",
   "rsk",
@@ -637,6 +646,7 @@
   "linea",
   "matic",
   "monad",
+  "opbnb",
   "plasma",
   "ron",
   "soneium",
@@ -651,6 +661,7 @@
   "eth",
   "hyper",
   "katana",
+  "opbnb",
   "sonic"
  ],
  "gliquid": [
@@ -705,6 +716,7 @@
   "mnt",
   "mode",
   "op",
+  "opbnb",
   "plasma",
   "scrl",
   "soneium",
@@ -755,6 +767,7 @@
   "mnt",
   "mode",
   "op",
+  "opbnb",
   "scrl",
   "sonic",
   "taiko",
@@ -778,7 +791,8 @@
   "arb",
   "avax",
   "base",
-  "eth"
+  "eth",
+  "opbnb"
  ],
  "kinetiq": [
   "arb",
@@ -817,7 +831,8 @@
   "fuse",
   "matic",
   "metis",
-  "op"
+  "op",
+  "opbnb"
  ],
  "magpiexyz": [
   "arb",
@@ -834,14 +849,13 @@
   "arb",
   "avax",
   "base",
-  "bera",
   "bsc",
   "celo",
   "eth",
   "hood",
   "matic",
-  "metis",
   "op",
+  "taiko",
   "world"
  ],
  "maple": [
@@ -986,6 +1000,7 @@
   "metis",
   "mnt",
   "op",
+  "opbnb",
   "plasma",
   "sonic",
   "xdc"
@@ -1047,6 +1062,7 @@
   "mnt",
   "monad",
   "op",
+  "opbnb",
   "plasma",
   "scrl",
   "sonic",
@@ -1081,6 +1097,7 @@
   "mode",
   "monad",
   "op",
+  "opbnb",
   "plasma",
   "scrl",
   "soneium",
@@ -1105,6 +1122,7 @@
   "ink",
   "matic",
   "op",
+  "opbnb",
   "plasma",
   "sonic",
   "story",
@@ -1144,6 +1162,7 @@
   "mode",
   "monad",
   "op",
+  "opbnb",
   "plasma",
   "sonic",
   "xlayer"
@@ -1199,6 +1218,7 @@
   "matic",
   "mnt",
   "op",
+  "opbnb",
   "sonic"
  ],
  "ramses": [
@@ -1297,6 +1317,7 @@
   "mode",
   "monad",
   "op",
+  "opbnb",
   "plasma",
   "ron",
   "scrl",
@@ -1331,6 +1352,7 @@
   "mode",
   "monad",
   "op",
+  "opbnb",
   "rsk",
   "soneium"
  ],
@@ -1459,6 +1481,7 @@
   "mode",
   "monad",
   "op",
+  "opbnb",
   "plasma",
   "plume",
   "ron",
@@ -1512,6 +1535,7 @@
   "mode",
   "monad",
   "op",
+  "opbnb",
   "plasma",
   "plume",
   "ron",
@@ -1593,7 +1617,6 @@
   "avax",
   "base",
   "bera",
-  "bob",
   "bsc",
   "celo",
   "eth",
@@ -1672,6 +1695,7 @@
   "eth",
   "matic",
   "op",
+  "opbnb",
   "plasma",
   "sonic",
   "uni"
@@ -1694,6 +1718,7 @@
   "hyper",
   "ink",
   "linea",
+  "opbnb",
   "plasma",
   "plume",
   "sonic",
