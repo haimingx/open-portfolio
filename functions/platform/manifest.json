@@ -480,7 +480,7 @@
   "price.dex.event_to_liquidity_pool_pair": "8149476f9599a577c3a3e4d6c9353c9e00bc35889c2b42f7c2741c450d0dc2b2",
   "price.dex.event_to_liquidity_pool_tick_version": "b342e8609d4846b100522ea590cd24151842bd090e94527c8d4a23585bf300f4",
   "price.dex.event_to_liquidity_pool_tick_word": "433d8fbd34fae45244dc43515aca5392a2d314c5624a8924029e56751fd70511",
-  "price.realtime.price_along_path": "c837fea3f71cb3e92ec9a57d481e0400aeaecace920238741615b104b75f86dc",
+  "price.realtime.price_along_path": "23a894a8232ac4085c0b8c9f95a308b27f31961bba5f548d5e71135ddc4d5b75",
   "price.test.router": "a80d61747a9587d8c9dbc7f1f9ae7b55688c888742966d7e915e5f901241fefb",
   "price.token_parse.batch_token_to_underlying": "8489c68ded5c3a952f192a33fd0afbb24b71063d18323a8dccf6b3ff26c00611",
   "price.token_parse.parse.1inch_lp": "d9176e223358f7a4a40410582e365776b07afbfe046e603c7dd5ff6e19c580dd",
