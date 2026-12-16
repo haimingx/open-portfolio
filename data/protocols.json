@@ -801,6 +801,9 @@
  "kodiak": [
   "bera"
  ],
+ "leetswap": [
+  "base"
+ ],
  "lido": [
   "arb",
   "arc",
@@ -847,13 +850,18 @@
  ],
  "makerdao": [
   "arb",
+  "avax",
+  "base",
   "bera",
+  "bsc",
   "celo",
   "eth",
   "hood",
   "matic",
+  "mnt",
   "op",
-  "sonic"
+  "opbnb",
+  "world"
  ],
  "maple": [
   "arb",
@@ -979,6 +987,9 @@
  ],
  "nado": [
   "ink"
+ ],
+ "nestcredit": [
+  "arc"
  ],
  "nucleus": [
   "eth"
@@ -1400,6 +1411,11 @@
   "matic",
   "op"
  ],
+ "thena": [
+  "base",
+  "frax",
+  "metis"
+ ],
  "thrivecoin": [
   "ape",
   "matic",
@@ -1614,7 +1630,6 @@
   "avax",
   "base",
   "bera",
-  "bob",
   "bsc",
   "celo",
   "eth",
