@@ -408,6 +408,9 @@
   "metis",
   "op"
  ],
+ "cubiswap": [
+  "opbnb"
+ ],
  "curvance": [
   "monad"
  ],
@@ -798,11 +801,20 @@
   "arb",
   "hyper"
  ],
+ "kinza": [
+  "bsc",
+  "eth",
+  "mnt",
+  "opbnb"
+ ],
  "kodiak": [
   "bera"
  ],
  "leetswap": [
-  "base"
+  "base",
+  "linea",
+  "manta",
+  "opbnb"
  ],
  "lido": [
   "arb",
@@ -860,8 +872,7 @@
   "matic",
   "mnt",
   "op",
-  "opbnb",
-  "world"
+  "opbnb"
  ],
  "maple": [
   "arb",
@@ -989,7 +1000,14 @@
   "ink"
  ],
  "nestcredit": [
-  "arc"
+  "arc",
+  "base",
+  "bsc",
+  "eth",
+  "hood",
+  "monad",
+  "plasma",
+  "plume"
  ],
  "nucleus": [
   "eth"
@@ -1412,9 +1430,31 @@
   "op"
  ],
  "thena": [
+  "arb",
+  "avax",
   "base",
+  "bera",
+  "bsc",
+  "core",
+  "cro",
+  "eth",
   "frax",
-  "metis"
+  "hyper",
+  "kava",
+  "linea",
+  "matic",
+  "metis",
+  "mnt",
+  "mode",
+  "monad",
+  "op",
+  "opbnb",
+  "plasma",
+  "ron",
+  "scrl",
+  "sonic",
+  "stable",
+  "taiko"
  ],
  "thrivecoin": [
   "ape",
@@ -1640,6 +1680,7 @@
   "katana",
   "linea",
   "matic",
+  "mnt",
   "monad",
   "op",
   "plasma",
