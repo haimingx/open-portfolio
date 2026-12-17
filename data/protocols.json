@@ -620,6 +620,10 @@
   "matic",
   "plasma"
  ],
+ "frankencoin": [
+  "eth",
+  "matic"
+ ],
  "fraxlend": [
   "arb",
   "base",
@@ -635,7 +639,8 @@
   "stable"
  ],
  "friend3": [
-  "bsc"
+  "bsc",
+  "opbnb"
  ],
  "fstswap": [
   "arb",
@@ -746,6 +751,10 @@
   "plasma",
   "sonic",
   "stable"
+ ],
+ "gnosis": [
+  "bsc",
+  "eth"
  ],
  "gondi": [
   "eth",
@@ -867,16 +876,16 @@
   "arb",
   "avax",
   "base",
-  "bera",
   "bsc",
   "celo",
+  "cro",
   "eth",
   "hood",
+  "linea",
   "matic",
+  "mnt",
   "op",
-  "opbnb",
-  "taiko",
-  "world"
+  "sonic"
  ],
  "maple": [
   "arb",
@@ -1042,6 +1051,9 @@
  ],
  "onyx": [
   "eth"
+ ],
+ "origintrail": [
+  "base"
  ],
  "originworld": [
   "arb",
@@ -1674,7 +1686,6 @@
   "avax",
   "base",
   "bera",
-  "bob",
   "bsc",
   "celo",
   "eth",
@@ -1840,6 +1851,20 @@
  "yieldbasis": [
   "arb",
   "eth"
+ ],
+ "yieldxyz": [
+  "arb",
+  "avax",
+  "base",
+  "bsc",
+  "eth",
+  "hood",
+  "katana",
+  "matic",
+  "monad",
+  "op",
+  "plasma",
+  "tempo"
  ],
  "zerolend": [
   "bsc",
