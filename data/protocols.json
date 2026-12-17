@@ -864,15 +864,16 @@
   "arb",
   "avax",
   "base",
-  "bera",
   "bsc",
   "celo",
   "eth",
   "hood",
   "matic",
+  "metis",
   "mnt",
   "op",
-  "opbnb"
+  "taiko",
+  "world"
  ],
  "maple": [
   "arb",
