@@ -876,16 +876,17 @@
   "arb",
   "avax",
   "base",
+  "bera",
   "bsc",
   "celo",
-  "cro",
   "eth",
   "hood",
-  "linea",
   "matic",
   "mnt",
   "op",
-  "sonic"
+  "opbnb",
+  "taiko",
+  "world"
  ],
  "maple": [
   "arb",
@@ -1686,6 +1687,7 @@
   "avax",
   "base",
   "bera",
+  "bob",
   "bsc",
   "celo",
   "eth",
