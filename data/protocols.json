@@ -634,6 +634,9 @@
   "sonic",
   "stable"
  ],
+ "friend3": [
+  "bsc"
+ ],
  "fstswap": [
   "arb",
   "avax",
@@ -864,14 +867,14 @@
   "arb",
   "avax",
   "base",
+  "bera",
   "bsc",
   "celo",
   "eth",
   "hood",
   "matic",
-  "metis",
-  "mnt",
   "op",
+  "opbnb",
   "taiko",
   "world"
  ],
@@ -1671,6 +1674,7 @@
   "avax",
   "base",
   "bera",
+  "bob",
   "bsc",
   "celo",
   "eth",
