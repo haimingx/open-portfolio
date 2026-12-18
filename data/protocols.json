@@ -10,6 +10,7 @@
  ],
  "aave2": [
   "arb",
+  "avax",
   "bsc",
   "eth",
   "matic",
@@ -875,17 +876,16 @@
   "arb",
   "avax",
   "base",
-  "bera",
   "bsc",
   "celo",
+  "cro",
   "eth",
   "hood",
+  "linea",
   "matic",
   "mnt",
-  "op",
-  "opbnb",
-  "taiko",
-  "world"
+  "sonic",
+  "taiko"
  ],
  "maple": [
   "arb",
@@ -1273,6 +1273,13 @@
  "reental": [
   "matic"
  ],
+ "ring": [
+  "base",
+  "eth",
+  "hood",
+  "hyper",
+  "matic"
+ ],
  "rocketpool": [
   "eth"
  ],
@@ -1374,6 +1381,9 @@
  "soonetwork": [
   "base",
   "bsc"
+ ],
+ "superfluid": [
+  "op"
  ],
  "sushiswap": [
   "arb",
@@ -1686,7 +1696,6 @@
   "avax",
   "base",
   "bera",
-  "bob",
   "bsc",
   "celo",
   "eth",
