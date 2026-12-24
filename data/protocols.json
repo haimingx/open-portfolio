@@ -180,6 +180,8 @@
   "eth"
  ],
  "aethir": [
+  "arb",
+  "eth",
   "matic"
  ],
  "aevo": [
@@ -219,10 +221,15 @@
   "eth"
  ],
  "aiac": [
-  "base"
+  "base",
+  "bsc"
  ],
  "aifeex": [
   "bsc"
+ ],
+ "aimedis": [
+  "arb",
+  "cro"
  ],
  "aiminidoge": [
   "bsc",
@@ -276,6 +283,10 @@
  "aliceslash": [
   "eth",
   "mnt"
+ ],
+ "alienxchain": [
+  "arb",
+  "eth"
  ],
  "alita": [
   "bsc"
@@ -345,6 +356,9 @@
   "eth",
   "matic"
  ],
+ "anchorswap": [
+  "bsc"
+ ],
  "angle": [
   "arb",
   "avax",
@@ -362,7 +376,9 @@
   "bsc"
  ],
  "ante": [
+  "arb",
   "avax",
+  "bsc",
   "eth",
   "matic",
   "op"
@@ -433,6 +449,9 @@
  "aquabank": [
   "avax"
  ],
+ "arbis": [
+  "arb"
+ ],
  "arbitraging": [
   "bsc",
   "eth"
@@ -441,6 +460,7 @@
   "eth"
  ],
  "arcadeum": [
+  "arb",
   "eth"
  ],
  "archimedes": [
@@ -453,6 +473,9 @@
  ],
  "arcx": [
   "eth"
+ ],
+ "argo": [
+  "cro"
  ],
  "ari10": [
   "base",
@@ -485,6 +508,9 @@
  "artemis": [
   "metis"
  ],
+ "asentum": [
+  "eth"
+ ],
  "astherus": [
   "arb",
   "bsc"
@@ -493,7 +519,8 @@
   "eth"
  ],
  "astranova": [
-  "base"
+  "base",
+  "bsc"
  ],
  "asx": [
   "bsc",
@@ -666,7 +693,8 @@
   "eth"
  ],
  "bankrbot": [
-  "base"
+  "base",
+  "op"
  ],
  "bankroll": [
   "eth"
@@ -702,7 +730,10 @@
   "bsc"
  ],
  "bdollar": [
+  "arb",
   "avax",
+  "bsc",
+  "cro",
   "eth",
   "matic"
  ],
@@ -878,6 +909,9 @@
  "blastfi": [
   "bsc"
  ],
+ "blessed": [
+  "hood"
+ ],
  "blinkgalaxy": [
   "base",
   "op"
@@ -917,6 +951,9 @@
   "bsc",
   "cro"
  ],
+ "bolide": [
+  "bsc"
+ ],
  "bomb": [
   "avax",
   "base",
@@ -940,6 +977,9 @@
  ],
  "boringdao": [
   "eth"
+ ],
+ "boros": [
+  "arb"
  ],
  "borsa": [
   "hyper"
@@ -1008,6 +1048,9 @@
  "bundles": [
   "eth"
  ],
+ "bunicorn": [
+  "bsc"
+ ],
  "bunni": [
   "arb",
   "base",
@@ -1030,6 +1073,9 @@
   "eth",
   "matic",
   "opbnb"
+ ],
+ "buyglow": [
+  "eth"
  ],
  "cadabra": [
   "arb",
@@ -1128,6 +1174,9 @@
   "eth",
   "matic"
  ],
+ "catslaptoken": [
+  "eth"
+ ],
  "cattown": [
   "base"
  ],
@@ -1136,6 +1185,10 @@
  ],
  "cedefi": [
   "manta"
+ ],
+ "cega": [
+  "arb",
+  "eth"
  ],
  "celer": [
   "arb",
@@ -1424,6 +1477,9 @@
  "cronaswap": [
   "cro"
  ],
+ "cronoscartel": [
+  "cro"
+ ],
  "cronosid": [
   "cro"
  ],
@@ -1445,6 +1501,9 @@
   "matic",
   "op"
  ],
+ "cryptoautos": [
+  "eth"
+ ],
  "cryptocats": [
   "eth"
  ],
@@ -1452,6 +1511,9 @@
   "bsc"
  ],
  "cryptopia": [
+  "bsc"
+ ],
+ "cryptoracing": [
   "bsc"
  ],
  "cryptounicorns": [
@@ -1582,8 +1644,12 @@
   "eth"
  ],
  "davos": [
+  "arb",
+  "bsc",
   "eth",
+  "linea",
   "matic",
+  "mode",
   "op"
  ],
  "dcai": [
@@ -1616,6 +1682,9 @@
  ],
  "defiapp": [
   "base"
+ ],
+ "defibox": [
+  "bsc"
  ],
  "defiedge": [
   "arb",
@@ -1693,10 +1762,14 @@
  ],
  "dexfinance": [
   "arb",
+  "arc",
   "avax",
   "base",
+  "bsc",
+  "eth",
   "hood",
   "hyper",
+  "manta",
   "op",
   "sonic"
  ],
@@ -1737,6 +1810,9 @@
  "dinofi": [
   "base",
   "bsc"
+ ],
+ "dinoswap": [
+  "celo"
  ],
  "dmt": [
   "arb"
@@ -1829,6 +1905,9 @@
  "ebisusbay": [
   "cro"
  ],
+ "ebitempuraswap": [
+  "bsc"
+ ],
  "ebonds": [
   "arb"
  ],
@@ -1867,6 +1946,7 @@
   "eth"
  ],
  "elephant": [
+  "arb",
   "avax",
   "base",
   "bsc",
@@ -2106,8 +2186,11 @@
  ],
  "extrafinance": [
   "base",
+  "bera",
   "hood",
-  "op"
+  "mode",
+  "op",
+  "sonic"
  ],
  "ezmanager": [
   "arb",
@@ -2293,6 +2376,7 @@
   "opbnb"
  ],
  "fringe": [
+  "arb",
   "base",
   "eth",
   "matic",
@@ -2329,6 +2413,9 @@
  ],
  "fulcrom": [
   "cro"
+ ],
+ "fungify": [
+  "eth"
  ],
  "furio": [
   "bsc"
@@ -2368,6 +2455,9 @@
   "arb",
   "base",
   "matic"
+ ],
+ "galaxyfinance": [
+  "bsc"
  ],
  "galxe": [
   "bsc",
@@ -2574,6 +2664,9 @@
   "uni",
   "xlayer"
  ],
+ "goutchain": [
+  "bsc"
+ ],
  "granary": [
   "ape",
   "arb",
@@ -2678,7 +2771,9 @@
   "eth"
  ],
  "harmonix": [
-  "hyper"
+  "arb",
+  "hyper",
+  "op"
  ],
  "harvest": [
   "arb",
@@ -2754,8 +2849,12 @@
   "bsc"
  ],
  "helmet": [
+  "bsc",
   "eth",
   "matic"
+ ],
+ "hemixyz": [
+  "hemi"
  ],
  "hercules3": [
   "metis"
@@ -2764,7 +2863,9 @@
   "avax"
  ],
  "heyanonai": [
-  "hood"
+  "eth",
+  "hood",
+  "sonic"
  ],
  "hfinance": [
   "eth"
@@ -2854,6 +2955,9 @@
  ],
  "hyperhood": [
   "hood"
+ ],
+ "hypernation": [
+  "bsc"
  ],
  "hyperoute": [
   "bsc",
@@ -2957,6 +3061,9 @@
   "base",
   "eth"
  ],
+ "imf": [
+  "eth"
+ ],
  "immortalrising2": [
   "bsc",
   "eth",
@@ -2991,6 +3098,9 @@
  ],
  "incentra_brevis": [
   "base"
+ ],
+ "inception": [
+  "eth"
  ],
  "infinifixyz": [
   "arb",
@@ -3030,6 +3140,9 @@
  "infinitypad": [
   "bsc"
  ],
+ "inkyswap": [
+  "ink"
+ ],
  "instadapp": [
   "eth"
  ],
@@ -3068,7 +3181,8 @@
   "mode"
  ],
  "ionprotocol": [
-  "base"
+  "base",
+  "eth"
  ],
  "iost": [
   "bsc"
@@ -3261,7 +3375,8 @@
  ],
  "kodiak": [
   "arb",
-  "bera"
+  "bera",
+  "eth"
  ],
  "kogefarm": [
   "matic"
@@ -3357,6 +3472,7 @@
   "eth"
  ],
  "leagueoftraders": [
+  "bsc",
   "opbnb"
  ],
  "leetswap": [
@@ -3487,6 +3603,10 @@
   "bsc",
   "eth"
  ],
+ "liteswap": [
+  "arb",
+  "bsc"
+ ],
  "loadedlions": [
   "cro"
  ],
@@ -3503,6 +3623,9 @@
   "eth",
   "scrl",
   "xdc"
+ ],
+ "loopsdao": [
+  "bsc"
  ],
  "lottoshi": [
   "eth"
@@ -3595,6 +3718,7 @@
   "bsc",
   "celo",
   "core",
+  "cro",
   "eth",
   "hood",
   "matic",
@@ -3712,8 +3836,11 @@
   "hyper"
  ],
  "melega": [
+  "arb",
   "avax",
   "base",
+  "bsc",
+  "cro",
   "eth",
   "matic"
  ],
@@ -3734,7 +3861,9 @@
   "scrl"
  ],
  "mento": [
-  "matic"
+  "celo",
+  "matic",
+  "monad"
  ],
  "merchantfi": [
   "arb",
@@ -3881,10 +4010,16 @@
  ],
  "mintclub": [
   "ape",
+  "arb",
   "avax",
   "base",
+  "bsc",
+  "cyber",
+  "eth",
   "hood",
-  "matic"
+  "matic",
+  "op",
+  "uni"
  ],
  "minted": [
   "cro"
@@ -4161,6 +4296,7 @@
   "bsc"
  ],
  "naos": [
+  "bsc",
   "eth",
   "opbnb"
  ],
@@ -4348,6 +4484,7 @@
  ],
  "olive": [
   "avax",
+  "bsc",
   "matic"
  ],
  "olivenetwork": [
@@ -4377,6 +4514,7 @@
   "xdc"
  ],
  "olympusdao_pro": [
+  "bsc",
   "eth"
  ],
  "ondo": [
@@ -4519,7 +4657,9 @@
   "opbnb"
  ],
  "overlayer": [
-  "base"
+  "base",
+  "eth",
+  "hood"
  ],
  "overtimemarkets": [
   "arb",
@@ -4561,6 +4701,9 @@
  ],
  "palmai": [
   "eth"
+ ],
+ "pancakehunny": [
+  "bsc"
  ],
  "pancakeswap": [
   "ape",
@@ -4666,8 +4809,14 @@
   "matic"
  ],
  "pantherai": [
+  "arb",
   "base",
+  "bsc",
+  "chiliz",
+  "core",
+  "cro",
   "eth",
+  "linea",
   "matic",
   "opbnb"
  ],
@@ -4714,6 +4863,7 @@
   "bera",
   "bsc",
   "eth",
+  "fuse",
   "hood",
   "mode",
   "sonic"
@@ -4725,6 +4875,9 @@
   "bsc",
   "eth",
   "sonic"
+ ],
+ "pegasus": [
+  "cro"
  ],
  "pendle2": [
   "arb",
@@ -4805,6 +4958,10 @@
  "phiat": [
   "eth"
  ],
+ "pickle": [
+  "arb",
+  "cyber"
+ ],
  "piggyvision": [
   "base"
  ],
@@ -4814,6 +4971,9 @@
  ],
  "pikaprotocol4": [
   "op"
+ ],
+ "pineappledex": [
+  "eth"
  ],
  "pinlink": [
   "eth"
@@ -4829,6 +4989,7 @@
   "bsc"
  ],
  "planetix": [
+  "eth",
   "matic"
  ],
  "plasmato": [
@@ -4856,7 +5017,12 @@
   "eth"
  ],
  "plutusdao": [
+  "arb",
+  "bera",
   "hood"
+ ],
+ "pointswap": [
+  "eth"
  ],
  "polkastarter": [
   "arb",
@@ -4971,6 +5137,7 @@
  "primex": [
   "arb",
   "base",
+  "eth",
   "matic"
  ],
  "printthepepe": [
@@ -5004,6 +5171,9 @@
   "base",
   "bsc",
   "eth"
+ ],
+ "pstake": [
+  "bsc"
  ],
  "puffer": [
   "avax",
@@ -5170,6 +5340,7 @@
  "reserve": [
   "arb",
   "base",
+  "bsc",
   "eth"
  ],
  "reservoirxyz": [
@@ -5294,7 +5465,8 @@
  "royco2": [
   "arb",
   "avax",
-  "base"
+  "base",
+  "eth"
  ],
  "ruler": [
   "arb",
@@ -5361,6 +5533,7 @@
   "matic"
  ],
  "safelaunchpad": [
+  "bsc",
   "eth"
  ],
  "safepal": [
@@ -5459,6 +5632,7 @@
  "scrub": [
   "arb",
   "eth",
+  "kava",
   "matic"
  ],
  "seamless": [
@@ -5743,6 +5917,10 @@
  "spankchain": [
   "eth"
  ],
+ "spartadex": [
+  "arb",
+  "linea"
+ ],
  "spectra": [
   "arb",
   "avax",
@@ -5787,6 +5965,10 @@
  "spreads": [
   "arb",
   "eth"
+ ],
+ "springx": [
+  "monad",
+  "plasma"
  ],
  "sprintertech": [
   "arb",
@@ -5962,7 +6144,8 @@
   "xdc"
  ],
  "stratamoney": [
-  "arb"
+  "arb",
+  "eth"
  ],
  "streamprotocol": [
   "eth",
@@ -6055,6 +6238,9 @@
  "swapbased": [
   "arb",
   "base",
+  "linea",
+  "mode",
+  "rsk",
   "scrl"
  ],
  "swapfolio": [
@@ -6127,7 +6313,9 @@
  ],
  "symmio": [
   "base",
-  "matic"
+  "bsc",
+  "matic",
+  "mnt"
  ],
  "synapse": [
   "arb",
@@ -6342,7 +6530,9 @@
   "eth"
  ],
  "thorwallet": [
+  "arb",
   "base",
+  "eth",
   "matic"
  ],
  "threefi": [
@@ -6357,6 +6547,7 @@
   "metis"
  ],
  "tigris": [
+  "arb",
   "matic"
  ],
  "tilt": [
@@ -6369,11 +6560,13 @@
   "op"
  ],
  "timeswap": [
+  "arb",
   "base",
   "eth",
   "hyper",
   "matic",
   "mnt",
+  "monad",
   "op",
   "xlayer"
  ],
@@ -6528,7 +6721,9 @@
   "matic"
  ],
  "twyne": [
-  "base"
+  "arb",
+  "base",
+  "eth"
  ],
  "typeai": [
   "eth"
@@ -6552,7 +6747,8 @@
   "base"
  ],
  "umbrae": [
-  "base"
+  "base",
+  "hood"
  ],
  "unagii": [
   "eth"
@@ -6755,6 +6951,9 @@
   "bsc",
   "op"
  ],
+ "unrekt": [
+  "bsc"
+ ],
  "unsheth": [
   "arb",
   "bsc",
@@ -6775,6 +6974,12 @@
   "bsc",
   "cro",
   "matic"
+ ],
+ "upcx": [
+  "eth"
+ ],
+ "upfinance": [
+  "bsc"
  ],
  "upshift": [
   "arb",
@@ -7361,6 +7566,7 @@
  ],
  "yel": [
   "avax",
+  "bsc",
   "eth",
   "matic"
  ],
@@ -7427,8 +7633,13 @@
   "mnt"
  ],
  "yldr": [
+  "arb",
   "base",
+  "eth",
   "matic"
+ ],
+ "yooshi": [
+  "bsc"
  ],
  "ysl": [
   "bsc"
