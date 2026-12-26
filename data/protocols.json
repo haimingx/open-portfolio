@@ -477,7 +477,8 @@
   "avax"
  ],
  "aqualis": [
-  "bsc"
+  "bsc",
+  "metis"
  ],
  "arbis": [
   "arb"
@@ -5561,6 +5562,7 @@
   "bsc"
  ],
  "redkite": [
+  "arb",
   "base",
   "bsc",
   "eth"
@@ -6613,7 +6615,8 @@
   "eth"
  ],
  "symmetric": [
-  "celo"
+  "celo",
+  "kava"
  ],
  "symmio": [
   "base",
@@ -7437,7 +7440,6 @@
   "avax",
   "base",
   "bera",
-  "bob",
   "bsc",
   "celo",
   "eth",
