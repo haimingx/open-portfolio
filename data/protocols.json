@@ -1524,6 +1524,9 @@
   "base",
   "bsc"
  ],
+ "copycat": [
+  "bsc"
+ ],
  "corevault": [
   "bsc",
   "eth"
@@ -1967,6 +1970,9 @@
   "bsc",
   "cro",
   "matic"
+ ],
+ "drugs": [
+  "bsc"
  ],
  "dsgmetaverse": [
   "bsc",
@@ -3213,6 +3219,7 @@
   "eth",
   "hood",
   "hyper",
+  "ink",
   "linea",
   "matic",
   "monad",
@@ -4095,6 +4102,9 @@
   "base",
   "eth"
  ],
+ "metaflow": [
+  "bsc"
+ ],
  "metamaskswaps": [
   "eth"
  ],
@@ -4401,6 +4411,9 @@
  ],
  "mosswap": [
   "bsc"
+ ],
+ "motoswap": [
+  "eth"
  ],
  "mprolab": [
   "base",
@@ -5830,6 +5843,9 @@
  ],
  "savva": [
   "monad"
+ ],
+ "scientix": [
+  "bsc"
  ],
  "scribe": [
   "ape",
@@ -7439,6 +7455,7 @@
  "velodrome": [
   "arb",
   "arc",
+  "avax",
   "base",
   "bera",
   "bsc",
@@ -8026,6 +8043,9 @@
  ],
  "zlatnikcoin": [
   "eth"
+ ],
+ "zombiefarm": [
+  "bsc"
  ],
  "zonoswap": [
   "bsc"
