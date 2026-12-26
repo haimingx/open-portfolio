@@ -476,6 +476,9 @@
  "aquabank": [
   "avax"
  ],
+ "aqualis": [
+  "bsc"
+ ],
  "arbis": [
   "arb"
  ],
@@ -778,6 +781,11 @@
   "matic"
  ],
  "bdp": [
+  "eth"
+ ],
+ "bean_stalk": [
+  "arb",
+  "base",
   "eth"
  ],
  "beatswap": [
@@ -1844,6 +1852,9 @@
   "base",
   "metis"
  ],
+ "destroybuild": [
+  "bsc"
+ ],
  "desyn": [
   "arb",
   "b2",
@@ -2304,6 +2315,9 @@
   "op"
  ],
  "exitscam": [
+  "eth"
+ ],
+ "exnt": [
   "eth"
  ],
  "extended": [
@@ -3250,6 +3264,9 @@
  ],
  "immortalx": [
   "celo"
+ ],
+ "impactstake": [
+  "eth"
  ],
  "impermax": [
   "arb",
@@ -6595,6 +6612,9 @@
   "avax",
   "eth"
  ],
+ "symmetric": [
+  "celo"
+ ],
  "symmio": [
   "base",
   "bsc",
@@ -7963,6 +7983,10 @@
   "base",
   "celo",
   "eth"
+ ],
+ "yieldra": [
+  "base",
+  "bsc"
  ],
  "yieldxyz": [
   "arb",
