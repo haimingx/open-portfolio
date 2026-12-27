@@ -2128,6 +2128,10 @@
  "enso": [
   "eth"
  ],
+ "enterdao": [
+  "bsc",
+  "eth"
+ ],
  "enzyme": [
   "arb",
   "avax",
@@ -2310,6 +2314,9 @@
   "world"
  ],
  "everstake": [
+  "eth"
+ ],
+ "evolution": [
   "eth"
  ],
  "exactly": [
@@ -2597,6 +2604,9 @@
  ],
  "fusionx": [
   "mnt"
+ ],
+ "fx1": [
+  "eth"
  ],
  "fxprotocol": [
   "avax",
@@ -4500,6 +4510,9 @@
   "mnt",
   "opbnb"
  ],
+ "myedge": [
+  "arb"
+ ],
  "mylovelyplanet": [
   "matic"
  ],
@@ -5439,6 +5452,11 @@
   "katana",
   "mode"
  ],
+ "pulsarswap": [
+  "arb",
+  "eth",
+  "mnt"
+ ],
  "pumpbtc": [
   "arb",
   "base",
@@ -5563,9 +5581,13 @@
  ],
  "redkite": [
   "arb",
+  "avax",
+  "b2",
   "base",
+  "bera",
   "bsc",
-  "eth"
+  "eth",
+  "matic"
  ],
  "reental": [
   "matic"
@@ -6172,6 +6194,9 @@
  "sonefi": [
   "soneium"
  ],
+ "sonex": [
+  "soneium"
+ ],
  "sonne": [
   "op"
  ],
@@ -6307,6 +6332,9 @@
   "matic"
  ],
  "stakedflip": [
+  "eth"
+ ],
+ "stakefish": [
   "eth"
  ],
  "stakelink": [
@@ -8015,6 +8043,9 @@
   "base",
   "eth",
   "matic"
+ ],
+ "yolo4nolo": [
+  "eth"
  ],
  "yooshi": [
   "bsc"
