@@ -114,6 +114,9 @@
  "aavemorpho": [
   "eth"
  ],
+ "abacus": [
+  "arb"
+ ],
  "abell": [
   "bsc"
  ],
@@ -226,6 +229,7 @@
   "op",
   "rsk",
   "sonic",
+  "tempo",
   "uni"
  ],
  "agility": [
@@ -494,6 +498,9 @@
   "arb",
   "eth"
  ],
+ "arcadia": [
+  "op"
+ ],
  "archerswap": [
   "core"
  ],
@@ -752,6 +759,9 @@
  "baseswap": [
   "base",
   "mode"
+ ],
+ "bashprotocol": [
+  "bsc"
  ],
  "basiscash": [
   "arb",
@@ -1035,6 +1045,9 @@
  ],
  "bookofeth": [
   "eth"
+ ],
+ "bookusd": [
+  "bsc"
  ],
  "boringdao": [
   "eth"
@@ -1730,6 +1743,9 @@
  "dadamo": [
   "base"
  ],
+ "dagamaworld": [
+  "arb"
+ ],
  "damdao": [
   "ape"
  ],
@@ -1936,6 +1952,9 @@
   "celo",
   "matic"
  ],
+ "dmm_exchange": [
+  "arb"
+ ],
  "dmt": [
   "arb"
  ],
@@ -2022,6 +2041,13 @@
   "base",
   "bsc",
   "eth"
+ ],
+ "dystopia": [
+  "arb",
+  "avax",
+  "bsc",
+  "core",
+  "matic"
  ],
  "earnm": [
   "arb",
@@ -3035,7 +3061,8 @@
   "opbnb"
  ],
  "helio": [
-  "bsc"
+  "bsc",
+  "op"
  ],
  "hellotrade": [
   "bsc"
@@ -3250,6 +3277,9 @@
   "monad",
   "op"
  ],
+ "ifoswap": [
+  "bsc"
+ ],
  "ignitionx": [
   "hood"
  ],
@@ -3384,6 +3414,10 @@
   "eth",
   "opbnb"
  ],
+ "ioentech": [
+  "bsc",
+  "matic"
+ ],
  "ionic": [
   "base",
   "mode"
@@ -3453,6 +3487,10 @@
  ],
  "joincommonwealth": [
   "base"
+ ],
+ "jojo": [
+  "arb",
+  "linea"
  ],
  "jonesdao": [
   "ape",
@@ -3913,6 +3951,9 @@
   "cro",
   "matic"
  ],
+ "magiccraft": [
+  "bsc"
+ ],
  "magiccube": [
   "bsc"
  ],
@@ -3995,6 +4036,9 @@
   "taiko",
   "uni",
   "xlayer"
+ ],
+ "mamobot": [
+  "base"
  ],
  "mangafi": [
   "arb",
@@ -4161,6 +4205,9 @@
  ],
  "metropolis": [
   "sonic"
+ ],
+ "mettalex": [
+  "bsc"
  ],
  "meyfi": [
   "avax",
@@ -4345,6 +4392,9 @@
   "avax",
   "eth",
   "matic"
+ ],
+ "moonlander": [
+  "cro"
  ],
  "moonpot": [
   "bsc",
@@ -5727,6 +5777,12 @@
   "fuse",
   "matic"
  ],
+ "rockx": [
+  "base",
+  "btr",
+  "eth",
+  "merlin"
+ ],
  "rollblockio": [
   "eth"
  ],
@@ -6195,6 +6251,11 @@
  "sonefi": [
   "soneium"
  ],
+ "soneta": [
+  "bsc",
+  "monad",
+  "sonic"
+ ],
  "sonex": [
   "soneium"
  ],
@@ -6246,6 +6307,9 @@
  ],
  "spinupzone": [
   "hyper"
+ ],
+ "spiralstake": [
+  "katana"
  ],
  "spool": [
   "eth"
@@ -6395,6 +6459,9 @@
   "sonic",
   "uni"
  ],
+ "starheroes": [
+  "arb"
+ ],
  "starstream": [
   "metis"
  ],
@@ -6470,6 +6537,9 @@
  ],
  "stremefun": [
   "base"
+ ],
+ "stridezone": [
+  "bera"
  ],
  "strikex": [
   "bsc"
@@ -7469,7 +7539,6 @@
   "avax",
   "base",
   "bera",
-  "bob",
   "bsc",
   "celo",
   "eth",
@@ -7604,6 +7673,9 @@
  ],
  "vestradao": [
   "eth"
+ ],
+ "vimworld": [
+  "bsc"
  ],
  "virtuals": [
   "arb",
