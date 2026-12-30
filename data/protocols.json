@@ -60,16 +60,22 @@
   "eth"
  ],
  "aave2": [
+  "ape",
   "arb",
   "avax",
+  "base",
   "bsc",
-  "chiliz",
   "core",
   "eth",
   "fuse",
+  "hyper",
+  "kava",
   "matic",
+  "mnt",
+  "op",
   "opbnb",
-  "sonic"
+  "taiko",
+  "xdc"
  ],
  "aave3": [
   "arb",
@@ -279,6 +285,7 @@
   "base",
   "bera",
   "bsc",
+  "btr",
   "eth",
   "hemi",
   "hood",
@@ -295,10 +302,12 @@
   "plasma",
   "plume",
   "rsk",
+  "scrl",
   "soneium",
   "sonic",
   "tempo",
-  "uni"
+  "uni",
+  "xdc"
  ],
  "agility": [
   "eth"
@@ -1621,10 +1630,17 @@
   "eth"
  ],
  "brettonwoods": [
+  "arb",
+  "avax",
   "base",
+  "bera",
   "bsc",
+  "eth",
   "hood",
-  "mode"
+  "matic",
+  "mode",
+  "op",
+  "sonic"
  ],
  "brewlabs": [
   "arb",
@@ -1640,7 +1656,8 @@
  ],
  "bridgemutual": [
   "bsc",
-  "eth"
+  "eth",
+  "matic"
  ],
  "bscex": [
   "bsc"
@@ -2776,6 +2793,9 @@
  "degengold": [
   "bsc"
  ],
+ "degenpad": [
+  "base"
+ ],
  "degenprime": [
   "base"
  ],
@@ -3047,6 +3067,9 @@
   "bsc",
   "eth"
  ],
+ "dtrxbt": [
+  "base"
+ ],
  "ducattreasury": [
   "hood"
  ],
@@ -3130,6 +3153,7 @@
   "arb",
   "b2",
   "base",
+  "bera",
   "bsc",
   "eth"
  ],
@@ -4597,6 +4621,9 @@
  "hachitoken": [
   "eth"
  ],
+ "hacken": [
+  "base"
+ ],
  "hairdao": [
   "base",
   "op"
@@ -4800,11 +4827,13 @@
  ],
  "hokkfi": [
   "avax",
+  "base",
   "bsc",
   "celo",
   "cfx",
   "cro",
   "eth",
+  "hood",
   "kava",
   "matic"
  ],
@@ -5312,6 +5341,7 @@
   "hood"
  ],
  "iron": [
+  "bsc",
   "eth",
   "matic"
  ],
@@ -6915,7 +6945,8 @@
  ],
  "mudigital": [
   "base",
-  "eth"
+  "eth",
+  "monad"
  ],
  "multibank": [
   "eth"
@@ -7038,6 +7069,7 @@
   "bsc",
   "eth",
   "frax",
+  "hood",
   "hyper",
   "matic",
   "plume",
@@ -7076,6 +7108,7 @@
   "bsc"
  ],
  "nemesisdao": [
+  "base",
   "bsc"
  ],
  "nemesistrade": [
@@ -8527,6 +8560,9 @@
   "base",
   "bsc",
   "eth"
+ ],
+ "prxvt": [
+  "base"
  ],
  "prxyfi": [
   "matic"
@@ -10103,6 +10139,7 @@
   "story"
  ],
  "stout": [
+  "bsc",
   "sonic"
  ],
  "stratamoney": [
@@ -10543,6 +10580,9 @@
  "tenderize": [
   "arb",
   "eth"
+ ],
+ "tenna": [
+  "base"
  ],
  "tenset": [
   "bsc"
@@ -11140,7 +11180,10 @@
   "b2"
  ],
  "uniswap": [
-  "eth"
+  "avax",
+  "bsc",
+  "eth",
+  "matic"
  ],
  "uniswap2": [
   "ape",
@@ -11348,7 +11391,6 @@
   "bsc"
  ],
  "upshift": [
-  "arb",
   "avax",
   "base",
   "bsc",
@@ -11492,7 +11534,6 @@
   "avax",
   "base",
   "bera",
-  "bob",
   "bsc",
   "celo",
   "eth",
