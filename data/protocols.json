@@ -60,22 +60,13 @@
   "eth"
  ],
  "aave2": [
-  "ape",
   "arb",
   "avax",
-  "base",
   "bsc",
-  "core",
   "eth",
-  "fuse",
-  "hyper",
-  "kava",
   "matic",
-  "mnt",
   "op",
-  "opbnb",
-  "taiko",
-  "xdc"
+  "opbnb"
  ],
  "aave3": [
   "arb",
@@ -394,7 +385,8 @@
  ],
  "akronswap": [
   "arb",
-  "eth"
+  "eth",
+  "soneium"
  ],
  "aladdin": [
   "eth"
@@ -423,7 +415,8 @@
   "base",
   "eth",
   "hyper",
-  "op"
+  "op",
+  "rsk"
  ],
  "aleph": [
   "eth"
@@ -510,7 +503,11 @@
   "eth"
  ],
  "alpharadarbot": [
-  "eth"
+  "arb",
+  "bsc",
+  "eth",
+  "matic",
+  "monad"
  ],
  "alphix": [
   "arb",
@@ -1075,6 +1072,7 @@
   "mode",
   "monad",
   "op",
+  "opbnb",
   "scrl",
   "sonic",
   "taiko"
@@ -3816,6 +3814,7 @@
   "op"
  ],
  "flat": [
+  "arb",
   "base"
  ],
  "flaunch": [
@@ -4422,6 +4421,7 @@
   "eth"
  ],
  "goldstein": [
+  "avax",
   "hood",
   "op"
  ],
@@ -6493,7 +6493,8 @@
   "merlin"
  ],
  "mero": [
-  "eth"
+  "eth",
+  "matic"
  ],
  "mesher": [
   "eth"
@@ -7397,7 +7398,9 @@
   "eth"
  ],
  "octomon": [
-  "monad"
+  "base",
+  "monad",
+  "sonic"
  ],
  "offsetsfun": [
   "eth"
@@ -7451,6 +7454,7 @@
   "eth"
  ],
  "omega": [
+  "eth",
   "mnt"
  ],
  "omex": [
@@ -8413,11 +8417,13 @@
   "sonic"
  ],
  "pooltogether": [
+  "ape",
   "arb",
   "avax",
   "base",
   "bsc",
   "celo",
+  "core",
   "eth",
   "hood",
   "matic",
@@ -8611,6 +8617,7 @@
   "base",
   "bsc",
   "hood",
+  "op",
   "stable"
  ],
  "pumpspace": [
@@ -8866,6 +8873,7 @@
   "manta"
  ],
  "renq": [
+  "arb",
   "base",
   "bsc",
   "eth"
@@ -8910,7 +8918,9 @@
  ],
  "retik": [
   "base",
-  "eth"
+  "bsc",
+  "eth",
+  "matic"
  ],
  "revenuecoin": [
   "bsc"
@@ -9832,6 +9842,7 @@
  "spiraldao": [
   "arb",
   "base",
+  "bsc",
   "eth"
  ],
  "spiralstake": [
@@ -10815,7 +10826,8 @@
  ],
  "timewarp": [
   "bsc",
-  "eth"
+  "eth",
+  "matic"
  ],
  "tinyworld": [
   "bsc"
@@ -10899,7 +10911,8 @@
  "tokifi": [
   "bsc",
   "eth",
-  "op"
+  "op",
+  "uni"
  ],
  "tomi": [
   "eth"
@@ -11440,8 +11453,10 @@
   "hood",
   "hyper",
   "linea",
+  "matic",
   "mnt",
   "mode",
+  "plasma",
   "ron",
   "rsk",
   "sonic",
