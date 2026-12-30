@@ -62,10 +62,25 @@
  "aave2": [
   "arb",
   "avax",
+  "base",
   "bsc",
+  "cfx",
+  "chiliz",
+  "core",
   "eth",
+  "frax",
+  "fuse",
+  "kava",
   "matic",
-  "opbnb"
+  "metis",
+  "mnt",
+  "mode",
+  "op",
+  "opbnb",
+  "scrl",
+  "sonic",
+  "taiko",
+  "xdc"
  ],
  "aave3": [
   "arb",
@@ -344,6 +359,7 @@
   "xlayer"
  ],
  "airswap": [
+  "arb",
   "avax",
   "bsc",
   "eth",
@@ -873,7 +889,8 @@
  ],
  "atlendis": [
   "arb",
-  "matic"
+  "matic",
+  "mode"
  ],
  "attglobal": [
   "matic"
@@ -1313,7 +1330,9 @@
   "matic"
  ],
  "bitbetpremier": [
-  "bsc"
+  "base",
+  "bsc",
+  "eth"
  ],
  "bitbook": [
   "bsc",
@@ -1946,7 +1965,8 @@
  ],
  "chirpley": [
   "arb",
-  "bsc"
+  "bsc",
+  "matic"
  ],
  "chocolatecash": [
   "matic"
@@ -2509,7 +2529,8 @@
  "dackieswap": [
   "arb",
   "base",
-  "linea"
+  "linea",
+  "op"
  ],
  "dadamo": [
   "base"
@@ -2545,6 +2566,7 @@
   "bsc",
   "eth",
   "hood",
+  "hyper",
   "mode"
  ],
  "dappos": [
@@ -4089,7 +4111,8 @@
  "gempad": [
   "arb",
   "bsc",
-  "eth"
+  "eth",
+  "matic"
  ],
  "gemsvip": [
   "arb",
@@ -4684,6 +4707,7 @@
   "eth"
  ],
  "hokkfi": [
+  "avax",
   "bsc",
   "celo",
   "cfx",
@@ -4893,6 +4917,7 @@
  "icecreamswap": [
   "base",
   "core",
+  "fuse",
   "scrl",
   "xdc"
  ],
@@ -5022,6 +5047,8 @@
   "uni"
  ],
  "impermax3": [
+  "arb",
+  "base",
   "hyper",
   "uni"
  ],
@@ -6577,7 +6604,8 @@
  ],
  "mochiswap": [
   "avax",
-  "bsc"
+  "bsc",
+  "cro"
  ],
  "modenetwork": [
   "mode"
@@ -6598,6 +6626,7 @@
   "eth"
  ],
  "monroeprotocol": [
+  "arb",
   "avax",
   "manta"
  ],
@@ -6828,6 +6857,7 @@
   "matic"
  ],
  "myriadprotocol": [
+  "bsc",
   "celo",
   "linea"
  ],
@@ -7122,7 +7152,8 @@
   "matic"
  ],
  "nsure": [
-  "eth"
+  "eth",
+  "matic"
  ],
  "ntrpy": [
   "hood"
@@ -7272,6 +7303,7 @@
   "matic",
   "metis",
   "op",
+  "scrl",
   "sonic"
  ],
  "ondo": [
@@ -8803,6 +8835,7 @@
   "cro"
  ],
  "robinflow": [
+  "arc",
   "bsc",
   "hood"
  ],
@@ -9177,7 +9210,9 @@
   "sonic"
  ],
  "shadowswap": [
-  "core"
+  "core",
+  "monad",
+  "sonic"
  ],
  "shapeshift": [
   "eth"
@@ -9386,6 +9421,7 @@
   "bsc"
  ],
  "socialtrade": [
+  "arb",
   "base"
  ],
  "sofa": [
@@ -9587,6 +9623,7 @@
  ],
  "spiraldao": [
   "arb",
+  "base",
   "eth"
  ],
  "spiralstake": [
@@ -9937,7 +9974,8 @@
   "eth"
  ],
  "suited": [
-  "hood"
+  "hood",
+  "op"
  ],
  "sumer": [
   "arb",
@@ -11196,6 +11234,7 @@
   "sonic"
  ],
  "uxlink": [
+  "arb",
   "eth"
  ],
  "v3s": [
