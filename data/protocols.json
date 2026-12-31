@@ -1354,6 +1354,9 @@
  "bipzy": [
   "eth"
  ],
+ "birugg": [
+  "soneium"
+ ],
  "bistroo": [
   "bsc",
   "eth"
@@ -2360,6 +2363,9 @@
   "base",
   "eth"
  ],
+ "crazybears": [
+  "matic"
+ ],
  "cream": [
   "eth"
  ],
@@ -3081,6 +3087,9 @@
   "bsc",
   "eth"
  ],
+ "dumbmoney": [
+  "eth"
+ ],
  "dungeonclaw": [
   "base"
  ],
@@ -3125,6 +3134,9 @@
   "xlayer"
  ],
  "dystohyperianswap": [
+  "hyper"
+ ],
+ "dystomfers": [
   "hyper"
  ],
  "dystopia": [
@@ -4004,6 +4016,9 @@
   "avax",
   "matic"
  ],
+ "froth": [
+  "hood"
+ ],
  "frozentomb": [
   "arb",
   "avax",
@@ -4650,6 +4665,9 @@
  "handofgod": [
   "sonic"
  ],
+ "handsnft": [
+  "soneium"
+ ],
  "happydex": [
   "bsc"
  ],
@@ -5119,6 +5137,9 @@
  ],
  "ifoswap": [
   "bsc"
+ ],
+ "ignismonad": [
+  "monad"
  ],
  "ignitionx": [
   "hood"
@@ -6026,6 +6047,9 @@
  "liradao": [
   "arb"
  ],
+ "litas": [
+  "eth"
+ ],
  "liteswap": [
   "arb",
   "bsc"
@@ -6062,6 +6086,9 @@
  ],
  "lockyfi": [
   "base"
+ ],
+ "loculus": [
+  "eth"
  ],
  "lodestar": [
   "arb",
@@ -6695,6 +6722,10 @@
  "minto": [
   "bsc"
  ],
+ "minxtoken": [
+  "eth",
+  "matic"
+ ],
  "miranetwork": [
   "base"
  ],
@@ -6798,6 +6829,9 @@
  ],
  "moonbasecaptains": [
   "base"
+ ],
+ "moonbirds": [
+  "eth"
  ],
  "moonbootsdao": [
   "arb",
@@ -7224,6 +7258,9 @@
  ],
  "niftyisland": [
   "base",
+  "eth"
+ ],
+ "nightborn": [
   "eth"
  ],
  "nillion": [
@@ -8231,6 +8268,9 @@
  "pixelfinance": [
   "bsc"
  ],
+ "pixelmon": [
+  "eth"
+ ],
  "pixelsweeper": [
   "bsc"
  ],
@@ -8283,6 +8323,9 @@
   "mnt",
   "monad",
   "op"
+ ],
+ "playplanetx": [
+  "eth"
  ],
  "plazafi": [
   "base"
@@ -9771,6 +9814,9 @@
  "spacepi": [
   "eth"
  ],
+ "spacerush": [
+  "eth"
+ ],
  "spacexinu": [
   "bsc",
   "op"
@@ -10177,6 +10223,11 @@
  "stusdt": [
   "eth"
  ],
+ "subbdtoken": [
+  "base",
+  "bsc",
+  "eth"
+ ],
  "subquery": [
   "base",
   "eth"
@@ -10383,7 +10434,13 @@
  "switcheo": [
   "eth"
  ],
+ "sylixart": [
+  "base",
+  "eth",
+  "monad"
+ ],
  "symbiosis": [
+  "bsc",
   "eth"
  ],
  "symbiotic": [
@@ -10633,6 +10690,9 @@
  "tharwa": [
   "eth"
  ],
+ "the1969": [
+  "eth"
+ ],
  "theanimal": [
   "bsc"
  ],
@@ -10713,6 +10773,9 @@
  ],
  "thestandard": [
   "arb"
+ ],
+ "thesymbiotelab": [
+  "eth"
  ],
  "thetanuts": [
   "arb",
@@ -10933,6 +10996,11 @@
  "toxicdeer": [
   "arb",
   "cro"
+ ],
+ "tpronetwork": [
+  "bsc",
+  "eth",
+  "matic"
  ],
  "tprotocol": [
   "eth"
@@ -11513,6 +11581,9 @@
  "vaulttech": [
   "eth"
  ],
+ "vcity": [
+  "matic"
+ ],
  "vector": [
   "avax",
   "metis"
@@ -11531,7 +11602,6 @@
   "avax",
   "base",
   "bera",
-  "bob",
   "bsc",
   "celo",
   "eth",
@@ -11787,6 +11857,10 @@
  "vox": [
   "base"
  ],
+ "vpsai": [
+  "bsc",
+  "eth"
+ ],
  "vvetai": [
   "base"
  ],
@@ -11879,6 +11953,9 @@
  ],
  "we2": [
   "bsc"
+ ],
+ "web3games": [
+  "matic"
  ],
  "web3whales": [
   "bsc"
