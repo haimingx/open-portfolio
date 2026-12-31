@@ -34,13 +34,17 @@ export const defiRisksTool = defineServerTool<
 
     const portfolio = withRouteName(await getPortfolio(route.address), route.name);
     const chainFilter = input.chain?.toLowerCase();
+    const scopedPositions = chainFilter
+      ? portfolio.positions.filter((p) => p.chain === chainFilter)
+      : portfolio.positions;
     const scopedPortfolio = chainFilter
       ? {
           ...portfolio,
           chains: portfolio.chains.filter((c) => c.id === chainFilter),
           tokens: portfolio.tokens.filter((t) => t.chain === chainFilter),
-          positions: portfolio.positions.filter((p) => p.chain === chainFilter),
+          positions: scopedPositions,
           total: portfolio.chains.find((c) => c.id === chainFilter)?.value ?? 0,
+          debt: scopedPositions.reduce((sum, p) => sum + p.debt, 0),
         }
       : portfolio;
 
@@ -77,6 +81,7 @@ export const defiRisksTool = defineServerTool<
 
     const payload = {
       address: portfolio.address,
+      asOf: new Date(portfolio.generatedAt).toISOString(),
       ...(chainFilter ? { chainFilter } : {}),
       totalUsd: Number(scopedPortfolio.total.toFixed(2)),
       totalDebtUsd: Number(risks.totalDebt.toFixed(2)),

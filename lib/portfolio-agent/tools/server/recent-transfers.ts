@@ -155,7 +155,11 @@ export const recentTransfersTool = defineServerTool<
         rawTransfers.push({ ...tx, chain: r.chain });
       }
     }
-    rawTransfers.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+    const tsMs = (iso: string) => {
+      const ms = Date.parse(iso);
+      return Number.isFinite(ms) ? ms : 0;
+    };
+    rawTransfers.sort((a, b) => tsMs(b.timestamp) - tsMs(a.timestamp));
 
     if (rawTransfers.length === 0 && errors.length > 0) {
       return {

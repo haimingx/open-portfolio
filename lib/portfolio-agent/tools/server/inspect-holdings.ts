@@ -190,6 +190,7 @@ export const inspectHoldingsTool = defineServerTool<
     return {
       llmView: {
         address: portfolio.address,
+        asOf: new Date(portfolio.generatedAt).toISOString(),
         chainFilter: chainFilter ?? 'all',
         ...(subsetFilter !== 'all' ? { filter: subsetFilter } : {}),
         ...(symbolFilter ? { symbolFilter } : {}),

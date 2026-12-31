@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { parseSafeExternalHttpsUrl } from '@/lib/safe-url';
 import { formatUtcDateAnchor, parseUtcDateMs } from './context';
 import { sanitizeWebText } from './tools/server/shared';
 
@@ -36,49 +37,6 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_RESULTS = 5;
 const MIN_PUBLISHED_MS = Date.UTC(2009, 0, 1);
 const MAX_FUTURE_DRIFT_MS = 48 * 60 * 60 * 1000;
-
-const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
-const INTERNAL_HOST_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa'];
-
-/**
- * Strictly validates an external web URL against SSRF, credential injection, and non-HTTPS schemes.
- */
-export function safeHttpsUrl(raw: unknown): { url: string; domain: string; dedupeKey: string } | null {
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 2048) return null;
-
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return null;
-  }
-
-  if (parsed.protocol !== 'https:') return null;
-  if (parsed.username !== '' || parsed.password !== '') return null;
-
-  const rawHost = parsed.hostname.toLowerCase().replace(/\.+$/, '');
-  if (!rawHost || !rawHost.includes('.')) return null;
-  // Reject IPv6 literals, raw IPv4 addresses (including 127.*, 10.*, 192.168.*, 169.254.*), and local/internal hosts.
-  if (rawHost.includes(':') || rawHost.includes('[') || rawHost.includes(']')) return null;
-  if (IPV4_RE.test(rawHost)) return null;
-  if (rawHost === 'localhost' || INTERNAL_HOST_SUFFIXES.some((s) => rawHost.endsWith(s))) {
-    return null;
-  }
-
-  const domain = rawHost.replace(/^www\./i, '');
-  if (!domain || !domain.includes('.')) return null;
-
-  const cleanPath = parsed.pathname.replace(/\/+$/, '') || '/';
-  const dedupeKey = `${domain}${cleanPath}${parsed.search}`.toLowerCase();
-
-  return {
-    url: parsed.toString(),
-    domain,
-    dedupeKey,
-  };
-}
 
 interface RawSourceCandidate {
   title?: unknown;
@@ -329,7 +287,7 @@ export class AdaptionWebSearchProvider implements WebSearchProvider {
 
     for (const candidate of candidates) {
       if (results.length >= maxResults) break;
-      const safe = safeHttpsUrl(candidate.url);
+      const safe = parseSafeExternalHttpsUrl(candidate.url);
       if (!safe) continue;
       if (seen.has(safe.dedupeKey)) continue;
       seen.add(safe.dedupeKey);

@@ -51,6 +51,18 @@ function take(): Promise<void> {
 const MAX_RETRIES = 3;
 const BACKOFF_MS = 150;
 
+export function parseRetryAfterMs(header: string | null, nowMs = Date.now()): number | null {
+  if (header === null) return null;
+  const trimmed = header.trim();
+  if (!trimmed) return NaN;
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return Number(trimmed) * 1000;
+  }
+  const dateMs = Date.parse(trimmed);
+  if (!Number.isFinite(dateMs)) return NaN;
+  return Math.max(0, dateMs - nowMs);
+}
+
 async function request<T>(path: string, body?: unknown, useKey = true, attempt = 0): Promise<T> {
   await take();
   const key = useKey ? process.env.CHAINTABLE_API_KEY : undefined;
@@ -74,8 +86,8 @@ async function request<T>(path: string, body?: unknown, useKey = true, attempt =
 
   if (res.status === 403 && key && KEY_FALLBACK_CODES.has(code)) return request(path, body, false, attempt);
   if (res.status === 429 && attempt < MAX_RETRIES) {
-    const header = res.headers.get('Retry-After');
-    const wait = header === null ? BACKOFF_MS * 2 ** attempt + Math.random() * 100 : Number(header) * 1000;
+    const parsedWait = parseRetryAfterMs(res.headers.get('Retry-After'));
+    const wait = parsedWait === null ? BACKOFF_MS * 2 ** attempt + Math.random() * 100 : parsedWait;
     if (Number.isFinite(wait) && wait <= MAX_RETRY_AFTER_SECONDS * 1000) {
       await sleep(wait);
       return request(path, body, useKey, attempt + 1);
@@ -167,9 +179,33 @@ interface RawTransferRow {
   raw_amount?: string | number | null;
 }
 
-function normalizeTransferTimestamp(value: string | undefined): string {
+const ISO_NO_TZ_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
+
+export function normalizeTransferTimestamp(value: string | undefined): string {
   if (!value) return '';
-  return String(value).replace(' ', 'T').replace('+00:00', 'Z');
+  const normalized = String(value).trim().replace(' ', 'T').replace(/\+00:00$/, 'Z');
+  // Append Z when no explicit timezone offset exists so Date.parse always interprets SQL UTC timestamps in UTC.
+  return ISO_NO_TZ_RE.test(normalized) ? `${normalized}Z` : normalized;
+}
+
+function timestampToMs(iso: string): number {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function formatTransferQueryError(chain: string, error: unknown): string {
+  if (error instanceof ChaintableError && error.status === 429) {
+    return `Transfer lookup on ${chain} is temporarily rate-limited.`;
+  }
+  if (
+    error instanceof Error &&
+    (error.name === 'AbortError' ||
+      error.name === 'TimeoutError' ||
+      /\b(timeout|timed out)\b/i.test(error.message))
+  ) {
+    return `Transfer lookup on ${chain} timed out.`;
+  }
+  return `Unable to read recent transfers on ${chain}.`;
 }
 
 // Controlled read-only query against token.token_transfer.{chain}: validates EVM address, chain whitelist, and hard limit before splicing SQL.
@@ -233,15 +269,16 @@ export async function getRecentTokenTransfers(params: {
 
     pushRows(outgoing, 'out');
     pushRows(incoming, 'in');
-    combined.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+    combined.sort((a, b) => timestampToMs(b.timestamp) - timestampToMs(a.timestamp));
 
     return { chain: rawChain, address, transfers: combined.slice(0, limit) };
   } catch (error) {
+    console.error(`open-portfolio: transfer query failed on ${rawChain}`, error);
     return {
       chain: rawChain,
       address,
       transfers: [],
-      error: error instanceof Error ? error.message : 'Failed to query recent transfers.',
+      error: formatTransferQueryError(rawChain, error),
     };
   }
 }
@@ -453,27 +490,29 @@ export interface CexDailyKline {
   cexId: string;
 }
 
-export async function getCexDailyKlines(
+interface RawCexKlineRow {
+  cex_id?: string;
+  open_time_at?: string;
+  open?: number;
+  high?: number;
+  low?: number;
+  close?: number;
+  volume?: number;
+  token_multiplier?: number | null;
+}
+
+async function queryCexKlines(
+  tableId: 'cex.cex_pair_kline_1d' | 'cex.cex_pair_kline_1h',
   baseSymbol: string,
-  limit = 7,
+  limit: number,
+  maxLimit: number,
   quoteSymbol = 'USDT',
 ): Promise<CexDailyKline[]> {
   const safeBase = sanitizeSymbol(baseSymbol);
   const safeQuote = sanitizeSymbol(quoteSymbol);
-  const safeLimit = Math.min(30, Math.max(1, Math.floor(limit)));
+  const safeLimit = Math.min(maxLimit, Math.max(1, Math.floor(limit)));
 
-  const parseRows = (
-    rows: Array<{
-      cex_id?: string;
-      open_time_at?: string;
-      open?: number;
-      high?: number;
-      low?: number;
-      close?: number;
-      volume?: number;
-      token_multiplier?: number | null;
-    }>,
-  ): CexDailyKline[] => {
+  const parseRows = (rows: RawCexKlineRow[]): CexDailyKline[] => {
     const byTime = new Map<string, CexDailyKline>();
     for (const r of rows) {
       if (
@@ -488,7 +527,7 @@ export async function getCexDailyKlines(
         typeof r.token_multiplier === 'number' && r.token_multiplier > 0
           ? r.token_multiplier
           : 1;
-      const openTimeAt = String(r.open_time_at);
+      const openTimeAt = normalizeTransferTimestamp(String(r.open_time_at));
       if (byTime.has(openTimeAt)) continue;
       byTime.set(openTimeAt, {
         openTimeAt,
@@ -501,39 +540,37 @@ export async function getCexDailyKlines(
       });
     }
     return [...byTime.values()]
-      .sort((a, b) => b.openTimeAt.localeCompare(a.openTimeAt))
+      .sort((a, b) => timestampToMs(b.openTimeAt) - timestampToMs(a.openTimeAt))
       .slice(0, safeLimit);
   };
 
-  let rows = await rowQuery<{
-    cex_id?: string;
-    open_time_at?: string;
-    open?: number;
-    high?: number;
-    low?: number;
-    close?: number;
-    volume?: number;
-    token_multiplier?: number | null;
-  }>(
-    'cex.cex_pair_kline_1d',
-    `SELECT * FROM cex.cex_pair_kline_1d WHERE cex_id = 'binance' AND base_symbol = '${safeBase}' AND quote_symbol = '${safeQuote}' ORDER BY open_time_at DESC LIMIT ${safeLimit}`,
+  let rows = await rowQuery<RawCexKlineRow>(
+    tableId,
+    `SELECT * FROM ${tableId} WHERE cex_id = 'binance' AND base_symbol = '${safeBase}' AND quote_symbol = '${safeQuote}' ORDER BY open_time_at DESC LIMIT ${safeLimit}`,
   );
 
   if (rows.length === 0) {
-    rows = await rowQuery<{
-      cex_id?: string;
-      open_time_at?: string;
-      open?: number;
-      high?: number;
-      low?: number;
-      close?: number;
-      volume?: number;
-      token_multiplier?: number | null;
-    }>(
-      'cex.cex_pair_kline_1d',
-      `SELECT * FROM cex.cex_pair_kline_1d WHERE base_symbol = '${safeBase}' AND quote_symbol = '${safeQuote}' ORDER BY open_time_at DESC LIMIT ${Math.min(30, safeLimit * 3)}`,
+    rows = await rowQuery<RawCexKlineRow>(
+      tableId,
+      `SELECT * FROM ${tableId} WHERE base_symbol = '${safeBase}' AND quote_symbol = '${safeQuote}' ORDER BY open_time_at DESC LIMIT ${Math.min(maxLimit * 2, safeLimit * 3)}`,
     );
   }
 
   return parseRows(rows);
+}
+
+export async function getCexDailyKlines(
+  baseSymbol: string,
+  limit = 7,
+  quoteSymbol = 'USDT',
+): Promise<CexDailyKline[]> {
+  return queryCexKlines('cex.cex_pair_kline_1d', baseSymbol, limit, 30, quoteSymbol);
+}
+
+export async function getCexHourlyKlines(
+  baseSymbol: string,
+  limit = 28,
+  quoteSymbol = 'USDT',
+): Promise<CexDailyKline[]> {
+  return queryCexKlines('cex.cex_pair_kline_1h', baseSymbol, limit, 48, quoteSymbol);
 }

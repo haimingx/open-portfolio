@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { defineServerTool } from '@/lib/agent-core';
 import {
   getCexDailyKlines,
+  getCexHourlyKlines,
   getCexPairRates,
   getOnchainTokenDetail,
   getOnchainTokenHistoryPrice,
@@ -15,6 +16,7 @@ import { NATIVE_ID } from '@/lib/constants';
 import { getCoverage, searchTokens } from '@/lib/coverage';
 import { getPortfolio } from '@/lib/fetch-portfolio';
 import { groupTokens } from '@/lib/portfolio';
+import { getChains } from '@/lib/reference';
 import type { PortfolioPageContext } from '../../context';
 import { sanitizeSymbol, sanitizeUntrustedLabel } from './shared';
 
@@ -33,7 +35,36 @@ const CANONICAL_NATIVE_BY_SYMBOL: Record<string, { chain: string; chainName: str
 
 const ETH_NATIVE_CHAINS = new Set(['eth', 'arb', 'base', 'op', 'linea', 'era', 'scrl', 'blast', 'zora']);
 
+const CHAIN_DISPLAY_FALLBACKS: Record<string, string> = {
+  eth: 'Ethereum',
+  base: 'Base',
+  arb: 'Arbitrum',
+  op: 'OP',
+  bsc: 'BNB Chain',
+  matic: 'Polygon',
+  avax: 'Avalanche',
+  ftm: 'Fantom',
+  xdai: 'Gnosis',
+  mnt: 'Mantle',
+  linea: 'Linea',
+  era: 'zkSync Era',
+  scrl: 'Scroll',
+  blast: 'Blast',
+  zora: 'Zora',
+};
+
 const CHAIN_PRIORITY = ['eth', 'base', 'arb', 'op', 'bsc', 'matic', 'avax'];
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const ROLLING_24H_TOLERANCE_MS = 6 * HOUR_MS;
+
+async function resolveChainDisplayName(chainId: string): Promise<string> {
+  const key = chainId.trim().toLowerCase();
+  const chains = await getChains().catch(() => []);
+  const matched = chains.find((c) => c.id.toLowerCase() === key);
+  if (matched?.name) return matched.name;
+  return CHAIN_DISPLAY_FALLBACKS[key] ?? key.toUpperCase();
+}
 
 // Canonical EVM token proxies for non-EVM CEX-only majors so BTC / SOL / DOGE / XRP also display real logos.
 const CEX_LOGO_PROXIES: Record<string, { chain: string; tokenId: string }> = {
@@ -48,7 +79,7 @@ const DETAIL_CACHE_MAX = 500;
 
 interface CachedTokenDetail {
   expiresAt: number;
-  value: OnchainTokenDetail | null;
+  value: OnchainTokenDetail;
 }
 
 const tokenDetailCache = new Map<string, CachedTokenDetail>();
@@ -67,13 +98,19 @@ async function getCachedTokenDetail(
   if (cached && cached.expiresAt > now) {
     return cached.value;
   }
-  const value = await getOnchainTokenDetail(chain, tokenId).catch(() => null);
-  if (tokenDetailCache.size >= DETAIL_CACHE_MAX) {
-    const oldestKey = tokenDetailCache.keys().next().value;
-    if (oldestKey !== undefined) tokenDetailCache.delete(oldestKey);
+  try {
+    const value = await getOnchainTokenDetail(chain, tokenId);
+    // Never cache transient errors or null misses so lookups recover immediately.
+    if (!value) return null;
+    if (tokenDetailCache.size >= DETAIL_CACHE_MAX) {
+      const oldestKey = tokenDetailCache.keys().next().value;
+      if (oldestKey !== undefined) tokenDetailCache.delete(oldestKey);
+    }
+    tokenDetailCache.set(key, { expiresAt: now + DETAIL_CACHE_TTL_MS, value });
+    return value;
+  } catch {
+    return null;
   }
-  tokenDetailCache.set(key, { expiresAt: now + DETAIL_CACHE_TTL_MS, value });
-  return value;
 }
 
 const inputSchema = z.object({
@@ -151,6 +188,50 @@ function computeDelta(priceUsd: number, price24hAgoUsd: number | null) {
   };
 }
 
+/**
+ * Finds the CEX reference price closest to 24 hours ago (within 18h-30h), preferring 1h klines
+ * so UTC-midnight queries never misreport a few-minute UTC-day delta as a 24h change.
+ */
+export function findRolling24hReferencePrice(
+  hourlyKlines: readonly CexDailyKline[],
+  dailyKlines: readonly CexDailyKline[],
+  nowMs: number = Date.now(),
+): number | null {
+  const targetMs = nowMs - DAY_MS;
+
+  const pickClosest = (
+    bars: readonly CexDailyKline[],
+    barDurationMs: number,
+  ): number | null => {
+    let bestPrice: number | null = null;
+    let bestDistance = Infinity;
+
+    for (const bar of bars) {
+      const openMs = Date.parse(bar.openTimeAt);
+      if (!Number.isFinite(openMs)) continue;
+
+      const candidates: Array<[number, number]> = [
+        [openMs, bar.open],
+        [openMs + barDurationMs, bar.close],
+      ];
+      for (const [ts, price] of candidates) {
+        if (!Number.isFinite(price) || price <= 0) continue;
+        // Never select a future candle boundary as a historical reference.
+        if (ts > nowMs) continue;
+        const dist = Math.abs(ts - targetMs);
+        if (dist <= ROLLING_24H_TOLERANCE_MS && dist < bestDistance) {
+          bestDistance = dist;
+          bestPrice = price;
+        }
+      }
+    }
+
+    return bestPrice;
+  };
+
+  return pickClosest(hourlyKlines, HOUR_MS) ?? pickClosest(dailyKlines, DAY_MS);
+}
+
 async function resolveWalletHolding(
   ctx: PortfolioPageContext | undefined,
   symbol: string,
@@ -226,10 +307,11 @@ export const tokenPriceTool = defineServerTool<
     if (ADDRESS_RE.test(rawQuery)) {
       const targetChain = preferredChain || 'eth';
       const tokenId = rawQuery.toLowerCase();
-      const [detail, prices, hist] = await Promise.all([
+      const [detail, prices, hist, targetChainName] = await Promise.all([
         getCachedTokenDetail(targetChain, tokenId),
         getOnchainTokenPrices(targetChain, [tokenId]).catch(() => new Map()),
         getOnchainTokenHistoryPrice(targetChain, tokenId, ts24h).catch(() => ({ priceUsd: null })),
+        resolveChainDisplayName(targetChain),
       ]);
 
       const spotHit = prices.get(tokenId);
@@ -260,7 +342,7 @@ export const tokenPriceTool = defineServerTool<
         symbol,
         name: safeName,
         chain: targetChain,
-        chainName: targetChain,
+        chainName: targetChainName,
         tokenId,
         logoUrl: detail?.logoUrl ?? walletInfo.logoUrl ?? null,
         source: 'market',
@@ -301,7 +383,7 @@ export const tokenPriceTool = defineServerTool<
     if (canonicalNative) {
       if (symbol === 'ETH' && preferredChain && ETH_NATIVE_CHAINS.has(preferredChain)) {
         matchedChain = preferredChain;
-        matchedChainName = preferredChain === 'eth' ? 'Ethereum' : preferredChain;
+        matchedChainName = await resolveChainDisplayName(preferredChain);
       } else if (!input.chain || input.chain.toLowerCase() === canonicalNative.chain) {
         matchedChain = canonicalNative.chain;
         matchedChainName = canonicalNative.chainName;
@@ -398,14 +480,16 @@ export const tokenPriceTool = defineServerTool<
     }
 
     // 3. CEX multi-exchange fallback (BTC, SOL, DOGE, XRP, SUI, TON, or unlisted EVM symbols)
-    const [cexRates, klines, walletInfo, cexLogoUrl] = await Promise.all([
+    const nowMs = nowSec * 1000;
+    const [cexRates, hourlyKlines, dailyKlines, walletInfo, cexLogoUrl] = await Promise.all([
       getCexPairRates(symbol).catch(() => null),
+      getCexHourlyKlines(symbol, 28).catch(() => [] as CexDailyKline[]),
       getCexDailyKlines(symbol, input.includeHistory ? 7 : 2).catch(() => [] as CexDailyKline[]),
       resolveWalletHolding(ctx.pageContext, symbol, null),
       resolveCexLogoUrl(symbol).catch(() => null),
     ]);
 
-    const spotUsd = cexRates?.medianRate ?? klines[0]?.close ?? null;
+    const spotUsd = cexRates?.medianRate ?? hourlyKlines[0]?.close ?? dailyKlines[0]?.close ?? null;
     if (spotUsd === null) {
       return {
         llmView: {
@@ -415,9 +499,9 @@ export const tokenPriceTool = defineServerTool<
       };
     }
 
-    const prevClose = klines[1]?.close ?? klines[0]?.open ?? null;
+    const prevClose = findRolling24hReferencePrice(hourlyKlines, dailyKlines, nowMs);
     const { change24hUsd, change24hPct } = computeDelta(spotUsd, prevClose);
-    const history7d = input.includeHistory ? summarizeKlines(klines) : undefined;
+    const history7d = input.includeHistory ? summarizeKlines(dailyKlines) : undefined;
     const exchanges = cexRates?.rates.map((r) => r.cexId) ?? [];
 
     const safeSymbol = sanitizeSymbol(symbol);
@@ -433,7 +517,7 @@ export const tokenPriceTool = defineServerTool<
       price24hAgoUsd: prevClose !== null ? Number(prevClose.toPrecision(7)) : null,
       change24hUsd,
       change24hPct,
-      updatedAt: cexRates?.updatedAt ?? klines[0]?.openTimeAt ?? null,
+      updatedAt: cexRates?.updatedAt ?? hourlyKlines[0]?.openTimeAt ?? dailyKlines[0]?.openTimeAt ?? null,
       exchanges,
       ...(history7d ? { history7d } : {}),
       ...(walletInfo.holding ? { walletHolding: walletInfo.holding } : {}),

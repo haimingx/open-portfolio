@@ -52,7 +52,8 @@ export function createPortfolioAgentRuntime(
   options: PortfolioAgentRuntimeOptions = {},
 ): AgentRuntime<PortfolioPageContext> {
   const env = options.env ?? process.env;
-  const modelRegistry = options.modelRegistry ?? createModelRegistryFromEnv(env);
+  const modelRegistry =
+    options.modelRegistry ?? createModelRegistryFromEnv(env, { requestTimeoutMs: 50_000 });
   const sessionStore = options.sessionStore ?? getSessionStore(env);
   const webSearchProvider =
     options.webSearchProvider ?? createDefaultWebSearchProvider(env);
@@ -70,7 +71,7 @@ export function createPortfolioAgentRuntime(
     temperature: options.temperature ?? 0.45,
     frequencyPenalty: options.frequencyPenalty ?? 0.25,
     presencePenalty: options.presencePenalty ?? 0.15,
-    maxOutputTokens: options.maxOutputTokens ?? 1500,
+    maxOutputTokens: options.maxOutputTokens ?? 2400,
     generateTitle: ({ userText }) => deriveSessionTitle(userText),
     hooks: {
       // Keep staticSystem invariant for prefix caching while placing the trusted UTC date outside <page_context>.

@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useState } from 'react';
 import {
   createCardRegistry,
@@ -18,6 +17,7 @@ import {
   smallAmountParts,
 } from '@/lib/format';
 import { parseUtcDateMs } from '@/lib/portfolio-agent/context';
+import { safeExternalHttpsUrl } from '@/lib/safe-url';
 import { Price } from '@/components/price';
 import { explorerTxUrl } from './explorer';
 import {
@@ -273,16 +273,16 @@ function formatIsoDay(iso?: string | null): string | undefined {
   return ts === null ? undefined : formatDay(ts);
 }
 
-function formatShortTimestamp(iso?: string | null): string {
-  if (!iso) return '';
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return '';
+function formatTransferTimestamp(iso?: string | null): string {
+  const ts = parseUtcDateMs(iso);
+  if (ts === null) return '';
   const d = new Date(ts);
+  const yyyy = d.getUTCFullYear();
   const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
   const day = String(d.getUTCDate()).padStart(2, '0');
   const hh = String(d.getUTCHours()).padStart(2, '0');
   const mm = String(d.getUTCMinutes()).padStart(2, '0');
-  return `${mo}-${day} ${hh}:${mm}`;
+  return `${yyyy}-${mo}-${day} ${hh}:${mm} UTC`;
 }
 
 function normalizeFullTxHash(txHash?: string): string {
@@ -453,30 +453,6 @@ function CardLogoBadge({
       {label.slice(0, 2).toUpperCase()}
     </span>
   );
-}
-
-const CLIENT_IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
-const CLIENT_INTERNAL_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa'];
-
-function safeExternalHttpsUrl(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 2048) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:') return null;
-    if (parsed.username !== '' || parsed.password !== '') return null;
-    const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
-    if (!host || !host.includes('.')) return null;
-    if (host.includes(':') || host.includes('[') || host.includes(']')) return null;
-    if (CLIENT_IPV4_RE.test(host)) return null;
-    if (host === 'localhost' || CLIENT_INTERNAL_SUFFIXES.some((s) => host.endsWith(s))) {
-      return null;
-    }
-    return parsed.toString();
-  } catch {
-    return null;
-  }
 }
 
 export function createPortfolioCardRegistry(callbacks: CardInteractionCallbacks): CardRegistry {
@@ -1063,9 +1039,14 @@ export function createPortfolioCardRegistry(callbacks: CardInteractionCallbacks)
           <span className="agent-card-muted">
             {extraCount > 0 ? `+${extraCount} more listed` : 'Allowlist lookup'}
           </span>
-          <Link href={coverageHref} className="agent-card-action-link">
-            Browse full coverage →
-          </Link>
+          <a
+            href={coverageHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="agent-card-action-link"
+          >
+            Browse full coverage ↗
+          </a>
         </div>
       </div>
     );
@@ -1123,7 +1104,8 @@ export function createPortfolioCardRegistry(callbacks: CardInteractionCallbacks)
           ) : (
             visible.map((t, idx) => {
               const txChain = t.chain ?? defaultChain;
-              const timeLabel = formatShortTimestamp(t.timestamp);
+              const timeLabel = formatTransferTimestamp(t.timestamp);
+              const fullUtcTitle = formatIsoStamp(t.timestamp) ?? t.timestamp;
               const normalizedHash = normalizeFullTxHash(t.txHash);
               const displayHash = formatDisplayTxHash(t.txHash, t.shortTxHash);
               const txUrl = explorerTxUrl(txChain, normalizedHash);
@@ -1171,7 +1153,7 @@ export function createPortfolioCardRegistry(callbacks: CardInteractionCallbacks)
                             <span className="agent-mono">{displayHash}</span>
                           ))}
                         {displayHash && timeLabel && <span aria-hidden="true"> · </span>}
-                        {timeLabel && <span>{timeLabel}</span>}
+                        {timeLabel && <span title={fullUtcTitle}>{timeLabel}</span>}
                       </div>
                     )}
                   </div>
@@ -1287,7 +1269,11 @@ export function createPortfolioCardRegistry(callbacks: CardInteractionCallbacks)
     const priceUsd = typeof p.priceUsd === 'number' ? p.priceUsd : null;
     const deltaPct = typeof p.change24hPct === 'number' ? p.change24hPct : null;
     const deltaUsd = typeof p.change24hUsd === 'number' ? p.change24hUsd : null;
-    const sourceLabel = p.chainName ? p.chainName : 'Market';
+    const sourceLabel = p.chainName
+      ? CARD_CHAIN_NAMES[p.chainName.trim().toLowerCase()] ?? p.chainName
+      : p.chain
+        ? formatCardChainName(p.chain)
+        : 'Market';
     const stampTitle = formatIsoStamp(p.updatedAt);
 
     const sparkPoints: SparklinePoint[] = (p.history7d?.points ?? [])
