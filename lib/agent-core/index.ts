@@ -37,6 +37,7 @@ export {
   type ModelRegistryEnvOptions,
   type ModelRegistryInput,
   type ModelSpec,
+  type ResilientSseFetchOptions,
 } from './model-registry';
 
 export {

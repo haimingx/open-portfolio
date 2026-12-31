@@ -10,6 +10,7 @@ import {
   wrapWithReasoningMiddleware,
   type ModelSpec,
 } from './model-registry';
+import { formatSafeStreamError } from './runtime';
 
 function mockSpec(id: string, provider = 'mock', reasoning = false): ModelSpec {
   return {
@@ -334,6 +335,103 @@ describe('createResilientSseFetch', () => {
       expect(await jsonFetch('https://mock.adaption.test/v1/models')).toBe(jsonRes);
     } finally {
       warnSpy.mockRestore();
+    }
+  });
+
+  it('aborts hanging upstream fetches at requestTimeoutMs with a TimeoutError mapped safely by formatSafeStreamError', async () => {
+    vi.useFakeTimers();
+    try {
+      const hangingFetch: typeof fetch = vi.fn(
+        (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              'abort',
+              () => reject(init.signal?.reason ?? new Error('aborted')),
+              { once: true },
+            );
+          }),
+      );
+
+      const resilient = createResilientSseFetch(hangingFetch, { requestTimeoutMs: 500 });
+      const pending = resilient('https://mock.adaption.test/v1/chat/completions');
+      const captured = pending.catch((err) => err);
+
+      await vi.advanceTimersByTimeAsync(500);
+      const err = await captured;
+      expect(err).toBeInstanceOf(DOMException);
+      expect((err as DOMException).name).toBe('TimeoutError');
+      expect(formatSafeStreamError(err)).toBe('The request timed out before finishing. Please retry.');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('aborts immediately when caller signal fires before requestTimeoutMs and clears timers cleanly', async () => {
+    vi.useFakeTimers();
+    try {
+      const hangingFetch: typeof fetch = vi.fn(
+        (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              'abort',
+              () => reject(init.signal?.reason ?? new Error('aborted')),
+              { once: true },
+            );
+          }),
+      );
+
+      const caller = new AbortController();
+      const resilient = createResilientSseFetch(hangingFetch, { requestTimeoutMs: 10_000 });
+      const pending = resilient('https://mock.adaption.test/v1/chat/completions', {
+        signal: caller.signal,
+      });
+      const captured = pending.catch((err) => err);
+
+      expect(vi.getTimerCount()).toBe(1);
+      caller.abort(new DOMException('Caller cancelled', 'AbortError'));
+      const err = await captured;
+      expect((err as DOMException).name).toBe('AbortError');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears timeout timers on normal SSE completion and early stream cancellation without leaks', async () => {
+    vi.useFakeTimers();
+    try {
+      const sseFetch: typeof fetch = vi.fn(async () =>
+        makeChunkedSseResponse([
+          'data: {"id":"gen-ok","choices":[{"index":0,"finish_reason":"stop","delta":{"content":"Done"}}]}\n\n',
+          'data: [DONE]\n\n',
+        ]),
+      );
+
+      const resilient = createResilientSseFetch(sseFetch, { requestTimeoutMs: 30_000 });
+      const res = await resilient('https://mock.adaption.test/v1/chat/completions');
+      expect(vi.getTimerCount()).toBe(1);
+      expect(await res.text()).toContain('Done');
+      expect(vi.getTimerCount()).toBe(0);
+
+      // Early consumer cancellation also releases the pending timer immediately
+      const slowFetch: typeof fetch = vi.fn(async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('data: {"id":"gen-slow","choices":[]}\n\n'));
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        ),
+      );
+      const slowResilient = createResilientSseFetch(slowFetch, { requestTimeoutMs: 30_000 });
+      const slowRes = await slowResilient('https://mock.adaption.test/v1/chat/completions');
+      expect(vi.getTimerCount()).toBe(1);
+      await slowRes.body?.cancel();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });
