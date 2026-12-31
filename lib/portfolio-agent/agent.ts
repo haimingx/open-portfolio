@@ -1,6 +1,7 @@
 import 'server-only';
 
 import {
+  buildSystemPrompt,
   createAgentRuntime,
   createModelRegistryFromEnv,
   deriveSessionTitle,
@@ -12,6 +13,7 @@ import { getSessionStore } from '@/lib/agent-identity';
 import {
   buildPortfolioSystemPrompt,
   formatPortfolioPageContext,
+  formatUtcDateLine,
   type PortfolioPageContext,
 } from './context';
 import { portfolioClientTools } from './tools/client/page-actions';
@@ -43,6 +45,7 @@ export interface PortfolioAgentRuntimeOptions {
   frequencyPenalty?: number;
   presencePenalty?: number;
   maxOutputTokens?: number;
+  now?: () => Date;
 }
 
 export function createPortfolioAgentRuntime(
@@ -54,11 +57,13 @@ export function createPortfolioAgentRuntime(
   const webSearchProvider =
     options.webSearchProvider ?? createDefaultWebSearchProvider(env);
   const serverTools = createPortfolioServerTools({ webSearchProvider });
+  const staticSystem = buildPortfolioSystemPrompt();
+  const now = options.now ?? (() => new Date());
 
   return createAgentRuntime<PortfolioPageContext>({
     modelRegistry,
     sessionStore,
-    staticSystem: buildPortfolioSystemPrompt(),
+    staticSystem,
     formatPageContext: formatPortfolioPageContext,
     tools: [...serverTools, ...portfolioClientTools],
     maxSteps: options.maxSteps ?? 8,
@@ -68,6 +73,14 @@ export function createPortfolioAgentRuntime(
     maxOutputTokens: options.maxOutputTokens ?? 1500,
     generateTitle: ({ userText }) => deriveSessionTitle(userText),
     hooks: {
+      // Keep staticSystem invariant for prefix caching while placing the trusted UTC date outside <page_context>.
+      prepareStep: ({ pageContext }) => ({
+        system: buildSystemPrompt(
+          `${staticSystem}\n\n${formatUtcDateLine(now())}`,
+          pageContext,
+          formatPortfolioPageContext,
+        ),
+      }),
       onError: ({ sessionId, error }) => {
         const err = error instanceof Error ? error : null;
         const rawMessage = err?.message ?? String(error);

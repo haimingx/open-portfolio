@@ -4,7 +4,10 @@ import {
   PortfolioPageContextSchema,
   buildPortfolioSystemPrompt,
   formatPortfolioPageContext,
+  formatUtcDateAnchor,
+  formatUtcDateLine,
   getSuggestedPrompts,
+  parseUtcDateMs,
   scopeKeyForContext,
 } from './context';
 
@@ -107,6 +110,12 @@ describe('portfolio-agent context', () => {
     expect(prompt).toContain('NEVER use web_search for wallet balances');
     expect(prompt).toContain('web search snippet');
     expect(prompt).toContain('publication or domain name');
+    // Search freshness rules stay static in buildPortfolioSystemPrompt without baking a concrete calendar date
+    expect(prompt).toContain('Treat the provided Current UTC date as today');
+    expect(prompt).toContain('pass recency');
+    expect(prompt).toContain('publishedAt');
+    expect(prompt).toContain('asOfUtc');
+    expect(buildPortfolioSystemPrompt()).not.toMatch(/Current UTC date:\s*\d{4}-\d{2}-\d{2}/);
 
     const comparePrompt = buildPortfolioSystemPrompt({ pageType: 'compare' });
     expect(comparePrompt).toContain('comparison');
@@ -226,5 +235,30 @@ describe('portfolio-agent context', () => {
 
     const homePrompts = getSuggestedPrompts({ pageType: 'home' });
     expect(homePrompts.length).toBe(3);
+  });
+
+  it('formats UTC date anchors consistently across midnight boundaries and rejects invalid calendar dates', () => {
+    const lateUtc = new Date('2026-12-31T23:59:59.000Z');
+    expect(formatUtcDateAnchor(lateUtc)).toEqual({
+      isoDate: '2026-12-31',
+      monthYear: 'December 2026',
+      year: 2026,
+    });
+    expect(formatUtcDateLine(lateUtc)).toBe('Current UTC date: 2026-12-31 (December 2026).');
+
+    const earlyNextYear = new Date('2027-01-01T00:00:01.000Z');
+    expect(formatUtcDateAnchor(earlyNextYear)).toEqual({
+      isoDate: '2027-01-01',
+      monthYear: 'January 2027',
+      year: 2027,
+    });
+    expect(formatUtcDateLine(earlyNextYear)).toBe('Current UTC date: 2027-01-01 (January 2027).');
+
+    expect(parseUtcDateMs('2026-12-31')).toBe(Date.UTC(2026, 11, 31));
+    expect(parseUtcDateMs('2026-12-31T06:21:23.000Z')).toBe(Date.UTC(2026, 11, 31, 6, 21, 23));
+    expect(parseUtcDateMs('2026-02-31')).toBeNull();
+    expect(parseUtcDateMs('not-a-date')).toBeNull();
+    expect(parseUtcDateMs('')).toBeNull();
+    expect(parseUtcDateMs(null)).toBeNull();
   });
 });

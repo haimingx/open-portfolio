@@ -1109,7 +1109,7 @@ test.describe('Built-in Page Agent', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   });
 
-  test('renders WebSourcesCard for web_search with safe https links, human-readable step rail, and zero overflow in Light & Dark', async ({ page }) => {
+  test('renders WebSourcesCard for web_search with safe https links, inline UTC dates, human-readable step rail, and zero overflow in Light & Dark', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await mockAgentEndpoints(page, {
       chatChunks: [
@@ -1119,7 +1119,7 @@ test.describe('Built-in Page Agent', () => {
           type: 'tool-input-available',
           toolCallId: 'call-ws-1',
           toolName: 'web_search',
-          input: { query: 'Ethereum Pectra upgrade', contextSize: 'low' },
+          input: { query: 'Ethereum Pectra upgrade', contextSize: 'low', recency: 'week' },
         },
         {
           type: 'data-tool-status',
@@ -1145,11 +1145,19 @@ test.describe('Built-in Page Agent', () => {
                   title: 'Ethereum Pectra Upgrade Goes Live With EIP-7702 Smart Accounts',
                   domain: 'theblock.co',
                   url: 'https://www.theblock.co/post/345678/ethereum-pectra',
+                  publishedAt: '2026-12-30',
                 },
                 {
                   title: 'Pectra Network Upgrade Specification',
                   domain: 'ethereum.org',
                   url: 'https://ethereum.org/en/roadmap/pectra',
+                },
+                {
+                  // Invalid date must be silently omitted while keeping the safe link
+                  title: 'CoinDesk Validator Notes',
+                  domain: 'coindesk.com',
+                  url: 'https://www.coindesk.com/tech/validator-notes',
+                  publishedAt: '2026-02-31',
                 },
                 {
                   // Unsafe link must be filtered out by client defense-in-depth
@@ -1166,17 +1174,24 @@ test.describe('Built-in Page Agent', () => {
           toolCallId: 'call-ws-1',
           output: {
             query: 'Ethereum Pectra upgrade',
-            count: 2,
+            asOfUtc: '2026-12-31',
+            count: 3,
             results: [
               {
                 title: 'Ethereum Pectra Upgrade Goes Live With EIP-7702 Smart Accounts',
                 domain: 'theblock.co',
+                publishedAt: '2026-12-30',
                 summary: 'Pectra activates EIP-7702 and staking improvements.',
               },
               {
                 title: 'Pectra Network Upgrade Specification',
                 domain: 'ethereum.org',
                 summary: 'Official roadmap overview for Pectra.',
+              },
+              {
+                title: 'CoinDesk Validator Notes',
+                domain: 'coindesk.com',
+                summary: 'Validator readiness notes.',
               },
             ],
           },
@@ -1200,19 +1215,22 @@ test.describe('Built-in Page Agent', () => {
     await textarea.fill('What changed in Ethereum Pectra?');
     await textarea.press('Enter');
 
-    // WebSourcesCard renders cleanly with 2 safe https links (javascript: filtered out)
+    // WebSourcesCard renders cleanly with 3 safe https links (javascript: filtered out) and inline UTC date
     const wsCard = drawer.locator('[data-card-type="web-sources"]');
     await expect(wsCard).toBeVisible();
     await expect(wsCard.locator('.agent-card-head-title')).toHaveText('Web Sources');
-    await expect(wsCard.locator('.agent-card-head-meta')).toHaveText('2 results');
+    await expect(wsCard.locator('.agent-card-head-meta')).toHaveText('3 results');
 
     const links = wsCard.locator('a.agent-source-row');
-    await expect(links).toHaveCount(2);
-    await expect(links.first()).toHaveAttribute('href', 'https://www.theblock.co/post/345678/ethereum-pectra');
-    await expect(links.first()).toHaveAttribute('target', '_blank');
-    await expect(links.first()).toHaveAttribute('rel', 'noopener noreferrer nofollow');
-    await expect(links.first().locator('.agent-source-domain')).toHaveText('theblock.co');
-    await expect(links.first().locator('.agent-source-arrow')).toHaveText('↗');
+    await expect(links).toHaveCount(3);
+    await expect(links.nth(0)).toHaveAttribute('href', 'https://www.theblock.co/post/345678/ethereum-pectra');
+    await expect(links.nth(0)).toHaveAttribute('target', '_blank');
+    await expect(links.nth(0)).toHaveAttribute('rel', 'noopener noreferrer nofollow');
+    await expect(links.nth(0).locator('.agent-source-domain')).toHaveText('theblock.co · Dec 30, 2026');
+    await expect(links.nth(0).locator('.agent-source-arrow')).toHaveText('↗');
+    await expect(links.nth(1).locator('.agent-source-domain')).toHaveText('ethereum.org');
+    await expect(links.nth(2).locator('.agent-source-domain')).toHaveText('coindesk.com');
+    await expect(wsCard).not.toContainText('Invalid Date');
     await expect(wsCard).not.toContainText('Malicious Link');
 
     // Human-readable step rail with durationMs and zero raw web_search snake_case leaked
@@ -1224,11 +1242,15 @@ test.describe('Built-in Page Agent', () => {
     await expect(rail).toContainText('680 ms');
     await expect(drawer).not.toContainText('web_search');
 
-    // Zero overflow in both Light and Dark themes
+    // Zero overflow in Light, Dark, and narrow mobile viewport (320px)
     expect(await wsCard.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await page.getByTestId('theme-toggle').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     expect(await wsCard.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    expect(await wsCard.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   });
 
   test('strips empty <thought> </thought> tags with no empty Thinking block and promotes legacy <thought> into Thinking', async ({ page }) => {
