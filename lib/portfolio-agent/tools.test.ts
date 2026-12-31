@@ -856,28 +856,31 @@ describe('getRecentTokenTransfers SQL/input safety', () => {
 });
 
 describe('web_search server tool (10th Dual-Output tool)', () => {
-  it('registers web_search in portfolioServerTools (10 tools) and emits WebSourcesCard while keeping llmView URL-free', async () => {
+  it('registers web_search in portfolioServerTools (10 tools), forwards recency, and surfaces asOfUtc and publishedAt while keeping llmView URL-free', async () => {
     expect(portfolioServerTools).toHaveLength(10);
     expect(portfolioServerTools.some((t) => t.name === 'web_search')).toBe(true);
 
+    const searchSpy = vi.fn(async ({ query }: { query: string; recency?: string }) => ({
+      query,
+      asOfUtc: '2026-12-31',
+      results: [
+        {
+          title: 'Ethereum Pectra Upgrade Overview',
+          url: 'https://ethereum.org/en/roadmap/pectra',
+          domain: 'ethereum.org',
+          summary: 'Pectra ships EIP-7702 and validator staking improvements.',
+        },
+        {
+          title: 'The Block Pectra Analysis',
+          url: 'https://www.theblock.co/post/345678/pectra',
+          domain: 'theblock.co',
+          summary: 'Key implications for DeFi wallets and smart accounts.',
+          publishedAt: '2026-12-30',
+        },
+      ],
+    }));
     const mockProvider: WebSearchProvider = {
-      search: vi.fn(async ({ query }) => ({
-        query,
-        results: [
-          {
-            title: 'Ethereum Pectra Upgrade Overview',
-            url: 'https://ethereum.org/en/roadmap/pectra',
-            domain: 'ethereum.org',
-            summary: 'Pectra ships EIP-7702 and validator staking improvements.',
-          },
-          {
-            title: 'The Block Pectra Analysis',
-            url: 'https://www.theblock.co/post/345678/pectra',
-            domain: 'theblock.co',
-            summary: 'Key implications for DeFi wallets and smart accounts.',
-          },
-        ],
-      })),
+      search: searchSpy,
     };
 
     const emitted: AgentDataPart[] = [];
@@ -887,17 +890,30 @@ describe('web_search server tool (10th Dual-Output tool)', () => {
     });
 
     const llmView = (await compiled.web_search.execute!(
-      { query: 'Ethereum Pectra upgrade' },
+      { query: 'Ethereum Pectra upgrade', recency: 'week' },
       { toolCallId: 'ws-1', messages: [], context: {} },
     )) as {
       query: string;
+      asOfUtc: string;
       count: number;
-      results: Array<{ title: string; domain: string; summary: string; url?: string }>;
+      results: Array<{ title: string; domain: string; summary: string; publishedAt?: string; url?: string }>;
     };
 
+    expect(searchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: 'Ethereum Pectra upgrade',
+        contextSize: 'low',
+        recency: 'week',
+        maxResults: 5,
+      }),
+    );
+
+    expect(llmView.asOfUtc).toBe('2026-12-31');
     expect(llmView.count).toBe(2);
     expect(llmView.results[0].domain).toBe('ethereum.org');
+    expect(llmView.results[0].publishedAt).toBeUndefined();
     expect(llmView.results[0].summary).toContain('EIP-7702');
+    expect(llmView.results[1].publishedAt).toBe('2026-12-30');
     // Raw URLs stay in uiCard only so the model does not paste long links into prose
     expect(llmView.results[0].url).toBeUndefined();
     expect(JSON.stringify(llmView)).not.toContain('https://');
@@ -919,9 +935,17 @@ describe('web_search server tool (10th Dual-Output tool)', () => {
           title: 'The Block Pectra Analysis',
           domain: 'theblock.co',
           url: 'https://www.theblock.co/post/345678/pectra',
+          publishedAt: '2026-12-30',
         },
       ],
     });
+
+    await expect(
+      compiled.web_search.execute!(
+        { query: 'Ethereum news', recency: 'year' },
+        { toolCallId: 'ws-invalid', messages: [], context: {} },
+      ),
+    ).rejects.toBeInstanceOf(ToolInputValidationError);
   });
 
   it('omits uiCard on provider error or zero valid results', async () => {

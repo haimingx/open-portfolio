@@ -1,16 +1,21 @@
 import 'server-only';
 
+import { formatUtcDateAnchor, parseUtcDateMs } from './context';
 import { sanitizeWebText } from './tools/server/shared';
+
+export type WebSearchRecency = 'day' | 'week' | 'month' | 'any';
 
 export interface WebSearchResultItem {
   title: string;
   url: string;
   domain: string;
   summary: string;
+  publishedAt?: string;
 }
 
 export interface WebSearchResponse {
   query: string;
+  asOfUtc?: string;
   results: WebSearchResultItem[];
   error?: string;
 }
@@ -19,6 +24,7 @@ export interface WebSearchProvider {
   search(input: {
     query: string;
     contextSize?: 'low' | 'medium';
+    recency?: WebSearchRecency;
     maxResults?: number;
     signal?: AbortSignal;
   }): Promise<WebSearchResponse>;
@@ -26,8 +32,10 @@ export interface WebSearchProvider {
 
 const DEFAULT_BASE_URL = 'https://api.prod.adaptionlabs.ai/api/v1';
 const DEFAULT_MODEL = 'gemma-4-31b-it';
-const DEFAULT_TIMEOUT_MS = 12_000;
+const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_RESULTS = 5;
+const MIN_PUBLISHED_MS = Date.UTC(2009, 0, 1);
+const MAX_FUTURE_DRIFT_MS = 48 * 60 * 60 * 1000;
 
 const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const INTERNAL_HOST_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa'];
@@ -79,6 +87,53 @@ interface RawSourceCandidate {
   snippet?: unknown;
   highlights?: unknown;
   text?: unknown;
+  published_date?: unknown;
+  publishedAt?: unknown;
+  publishedDate?: unknown;
+  date?: unknown;
+}
+
+export function normalizePublishedDate(
+  raw: unknown,
+  nowMs: number = Date.now(),
+): string | undefined {
+  const ms = parseUtcDateMs(raw);
+  if (ms === null) return undefined;
+  if (ms < MIN_PUBLISHED_MS || ms > nowMs + MAX_FUTURE_DRIFT_MS) return undefined;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function extractPublishedAt(candidate: RawSourceCandidate, nowMs: number): string | undefined {
+  for (const raw of [
+    candidate.published_date,
+    candidate.publishedAt,
+    candidate.publishedDate,
+    candidate.date,
+  ]) {
+    const normalized = normalizePublishedDate(raw, nowMs);
+    if (normalized) return normalized;
+  }
+  return undefined;
+}
+
+function buildSearchInstructions(now: Date, recency?: WebSearchRecency): string {
+  const { isoDate, monthYear, year } = formatUtcDateAnchor(now);
+  const recencyRule =
+    recency === 'day'
+      ? `Prioritize breaking coverage published on ${isoDate} or within the past 24 hours.`
+      : recency === 'week'
+        ? `Prioritize recent coverage from the past 7 days (late ${monthYear}, ending ${isoDate}).`
+        : recency === 'month'
+          ? `Prioritize coverage published in ${monthYear}.`
+          : `When the query asks for latest, recent, or current information, target ${monthYear} / ${isoDate}; when it asks for a historical period or evergreen topic, honor that timeframe.`;
+
+  return [
+    `Current UTC date: ${isoDate} (${monthYear}).`,
+    'Call web_search once to retrieve factual sources for the user query, then reply in one short sentence.',
+    `Never insert prior years (such as ${year - 2} or ${year - 1}) unless the query explicitly asks for a historical period.`,
+    'Keep the search query in the user query language when appropriate.',
+    recencyRule,
+  ].join(' ');
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -173,6 +228,7 @@ export interface AdaptionWebSearchProviderOptions {
   model?: string;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  now?: () => Date;
 }
 
 export class AdaptionWebSearchProvider implements WebSearchProvider {
@@ -181,6 +237,7 @@ export class AdaptionWebSearchProvider implements WebSearchProvider {
   private readonly model: string;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
+  private readonly now: () => Date;
 
   constructor(options: AdaptionWebSearchProviderOptions = {}) {
     this.baseUrl = (options.baseUrl?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, '');
@@ -188,11 +245,13 @@ export class AdaptionWebSearchProvider implements WebSearchProvider {
     this.model = options.model?.trim() || DEFAULT_MODEL;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    this.now = options.now ?? (() => new Date());
   }
 
   async search(input: {
     query: string;
     contextSize?: 'low' | 'medium';
+    recency?: WebSearchRecency;
     maxResults?: number;
     signal?: AbortSignal;
   }): Promise<WebSearchResponse> {
@@ -208,6 +267,9 @@ export class AdaptionWebSearchProvider implements WebSearchProvider {
       };
     }
 
+    const nowDate = this.now();
+    const { isoDate: asOfUtc } = formatUtcDateAnchor(nowDate);
+    const nowMs = nowDate.getTime();
     const maxResults = Math.max(1, Math.min(8, Math.floor(input.maxResults ?? DEFAULT_MAX_RESULTS)));
     const contextSize = input.contextSize === 'medium' ? 'medium' : 'low';
     const endpoint = `${this.baseUrl}/responses`;
@@ -222,9 +284,11 @@ export class AdaptionWebSearchProvider implements WebSearchProvider {
         },
         body: JSON.stringify({
           model: this.model,
-          input: `Use web_search to find factual, up-to-date information for: ${cleanQuery}. Reply briefly.`,
+          instructions: buildSearchInstructions(nowDate, input.recency),
+          input: cleanQuery,
           tools: [{ type: 'web_search', search_context_size: contextSize }],
           tool_choice: 'required',
+          temperature: 0,
           max_output_tokens: 96,
           store: false,
         }),
@@ -274,17 +338,20 @@ export class AdaptionWebSearchProvider implements WebSearchProvider {
         sanitizeWebText(typeof candidate.title === 'string' ? candidate.title : '', 100) ||
         safe.domain;
       const summary = extractSummary(candidate);
+      const publishedAt = extractPublishedAt(candidate, nowMs);
 
       results.push({
         title,
         url: safe.url,
         domain: safe.domain,
         summary,
+        ...(publishedAt ? { publishedAt } : {}),
       });
     }
 
     return {
       query: cleanQuery,
+      asOfUtc,
       results,
     };
   }

@@ -2,7 +2,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import { defineServerTool, type AgentTool } from '@/lib/agent-core';
-import type { PortfolioPageContext } from '../../context';
+import { formatUtcDateAnchor, type PortfolioPageContext } from '../../context';
 import {
   createDefaultWebSearchProvider,
   type WebSearchProvider,
@@ -24,6 +24,12 @@ const inputSchema = z.object({
     .describe(
       'Search breadth: use "low" (default) for fast factual lookups, "medium" only for broader multi-source research.',
     ),
+  recency: z
+    .enum(['day', 'week', 'month', 'any'])
+    .optional()
+    .describe(
+      'Freshness window: use "day" for breaking today news, "week" for latest/recent market or token news, "month" for recent monthly developments, or "any" (default) for evergreen docs and historical events.',
+    ),
 });
 
 export function createWebSearchTool(
@@ -32,13 +38,14 @@ export function createWebSearchTool(
   return defineServerTool<z.infer<typeof inputSchema>, unknown, PortfolioPageContext>({
     name: 'web_search',
     description:
-      'Search the public web for off-chain crypto context: recent protocol or token news, exploits/security incidents, network upgrades, governance proposals, or project background not available in Chaintable. NEVER use this tool for wallet balances, DeFi positions, transfers, or live token USD spot prices (use the Chaintable portfolio and token price tools instead).',
+      'Search the public web for off-chain crypto context: recent protocol or token news, exploits/incidents, network upgrades, governance proposals, or project background not available in Chaintable. NEVER use this tool for wallet balances, DeFi positions, transfers, or live token USD spot prices (use the Chaintable portfolio and token price tools instead).',
     inputSchema,
     execute: async (input, ctx) => {
       const activeProvider = provider ?? createDefaultWebSearchProvider();
       const response = await activeProvider.search({
         query: input.query,
         contextSize: input.contextSize ?? 'low',
+        recency: input.recency,
         maxResults: 5,
         signal: ctx.abortSignal,
       });
@@ -53,13 +60,17 @@ export function createWebSearchTool(
         };
       }
 
+      const asOfUtc = response.asOfUtc ?? formatUtcDateAnchor().isoDate;
+
       return {
         llmView: {
           query: response.query,
+          asOfUtc,
           count: response.results.length,
           results: response.results.map((item) => ({
             title: item.title,
             domain: item.domain,
+            ...(item.publishedAt ? { publishedAt: item.publishedAt } : {}),
             summary: item.summary,
           })),
         },
@@ -72,6 +83,7 @@ export function createWebSearchTool(
               title: item.title,
               domain: item.domain,
               url: item.url,
+              ...(item.publishedAt ? { publishedAt: item.publishedAt } : {}),
             })),
           },
         },

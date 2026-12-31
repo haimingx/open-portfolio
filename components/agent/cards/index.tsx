@@ -10,12 +10,14 @@ import {
 import {
   formatAmount,
   formatCompactMoney,
+  formatDay,
   formatMoney,
   formatPrice,
   formatStamp,
   shortAddress,
   smallAmountParts,
 } from '@/lib/format';
+import { parseUtcDateMs } from '@/lib/portfolio-agent/context';
 import { Price } from '@/components/price';
 import { explorerTxUrl } from './explorer';
 import {
@@ -206,6 +208,7 @@ interface WebSourcesPayload {
     title: string;
     domain: string;
     url: string;
+    publishedAt?: string;
   }>;
 }
 
@@ -263,6 +266,11 @@ function formatIsoStamp(iso?: string | null): string | undefined {
   const ts = Date.parse(iso);
   if (!Number.isFinite(ts)) return undefined;
   return formatStamp(ts);
+}
+
+function formatIsoDay(iso?: string | null): string | undefined {
+  const ts = parseUtcDateMs(iso);
+  return ts === null ? undefined : formatDay(ts);
 }
 
 function formatShortTimestamp(iso?: string | null): string {
@@ -1411,9 +1419,15 @@ export function createPortfolioCardRegistry(callbacks: CardInteractionCallbacks)
         if (!safeUrl) return null;
         const domain = (item.domain || new URL(safeUrl).hostname.replace(/^www\./i, '')).trim();
         const title = (item.title || domain).trim();
-        return { title, domain, url: safeUrl };
+        const dateLabel = formatIsoDay(item.publishedAt);
+        return { title, domain, url: safeUrl, dateLabel };
       })
-      .filter((item): item is { title: string; domain: string; url: string } => item !== null);
+      .filter(
+        (
+          item,
+        ): item is { title: string; domain: string; url: string; dateLabel: string | undefined } =>
+          item !== null,
+      );
 
     if (safeResults.length === 0) return null;
 
@@ -1436,7 +1450,10 @@ export function createPortfolioCardRegistry(callbacks: CardInteractionCallbacks)
             >
               <span className="agent-source-main">
                 <span className="agent-source-title">{item.title}</span>
-                <span className="agent-source-domain agent-mono">{item.domain}</span>
+                <span className="agent-source-domain agent-mono">
+                  {item.domain}
+                  {item.dateLabel ? ` · ${item.dateLabel}` : ''}
+                </span>
               </span>
               <span className="agent-source-arrow" aria-hidden="true">
                 ↗
