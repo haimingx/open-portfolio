@@ -1,9 +1,11 @@
 import 'server-only';
 
+import { extractClientIp as extractClientIpFromHeaders } from '@/lib/client-ip';
 import { pipeline, redisConfig } from '@/lib/redis';
 
 export const DEFAULT_CHAT_IP_LIMIT = 20;
 export const DEFAULT_CHAT_ACTOR_LIMIT = 10;
+export const DEFAULT_SESSION_IP_LIMIT = 60;
 export const DEFAULT_RATE_WINDOW_MS = 60_000;
 
 const MAX_MEMORY_BUCKETS = 2000;
@@ -19,14 +21,7 @@ export function resetAgentRateLimitForTesting(): void {
 }
 
 export function extractClientIp(request: Request): string {
-  const xff = request.headers.get('x-forwarded-for');
-  if (xff) {
-    const first = xff.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
-  return 'unknown';
+  return extractClientIpFromHeaders(request.headers);
 }
 
 export function assertSameOrigin(
@@ -168,5 +163,23 @@ export async function checkAgentRateLimit(params: {
     }
   }
 
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+export async function checkSessionRateLimit(params: {
+  ip: string;
+  limit?: number;
+  windowMs?: number;
+  nowMs?: number;
+}): Promise<AgentRateLimitResult> {
+  const windowMs = params.windowMs ?? DEFAULT_RATE_WINDOW_MS;
+  const nowMs = params.nowMs ?? Date.now();
+  const limit = params.limit ?? DEFAULT_SESSION_IP_LIMIT;
+
+  // Separate key namespace keeps session browsing independent from the stricter chat IP budget.
+  const ipRes = await checkSingleLimit(`session:ip:${params.ip}`, limit, windowMs, nowMs);
+  if (!ipRes.allowed) {
+    return { allowed: false, retryAfterSec: ipRes.retryAfterSec, reason: 'ip' };
+  }
   return { allowed: true, retryAfterSec: 0 };
 }

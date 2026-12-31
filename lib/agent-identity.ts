@@ -125,16 +125,22 @@ export async function resolveRequestActor(
 
   // 1. Prefer authenticated Better Auth session when configured.
   if (auth) {
+    let authUser: AuthenticatedUserInfo | null = null;
     try {
       const authSession = await auth.api.getSession({ headers: request.headers });
-      const user = authSession?.user;
-      if (user?.id) {
-        const setCookieHeaders: string[] = [];
-        let mergedAnonymousCount = 0;
+      authUser = authSession?.user ?? null;
+    } catch (error) {
+      console.error('open-portfolio: reading auth session failed', error);
+    }
 
-        // Fallback idempotent merge in case the OAuth callback hook did not run or failed.
-        if (verifiedAnon) {
-          const result = await store.mergeAnonymousOwner(verifiedAnon.anonId, user.id);
+    if (authUser?.id) {
+      const setCookieHeaders: string[] = [];
+      let mergedAnonymousCount = 0;
+
+      // Isolate fallback merge errors so a transient DB outage never downgrades an authenticated user to anonymous.
+      if (verifiedAnon) {
+        try {
+          const result = await store.mergeAnonymousOwner(verifiedAnon.anonId, authUser.id);
           mergedAnonymousCount = result.mergedCount;
           setCookieHeaders.push(
             serializeAnonCookie('', {
@@ -142,26 +148,26 @@ export async function resolveRequestActor(
               secure: secureCookie,
             }),
           );
+        } catch (error) {
+          console.error('open-portfolio: fallback anonymous session merge failed', error);
         }
-
-        return {
-          actor: {
-            kind: 'authenticated',
-            userId: user.id,
-            ...(verifiedAnon ? { anonId: verifiedAnon.anonId } : {}),
-          },
-          user: {
-            id: user.id,
-            name: user.name ?? null,
-            email: user.email ?? null,
-            image: user.image ?? null,
-          },
-          setCookieHeaders,
-          mergedAnonymousCount,
-        };
       }
-    } catch (error) {
-      console.error('open-portfolio: reading auth session failed', error);
+
+      return {
+        actor: {
+          kind: 'authenticated',
+          userId: authUser.id,
+          ...(verifiedAnon ? { anonId: verifiedAnon.anonId } : {}),
+        },
+        user: {
+          id: authUser.id,
+          name: authUser.name ?? null,
+          email: authUser.email ?? null,
+          image: authUser.image ?? null,
+        },
+        setCookieHeaders,
+        mergedAnonymousCount,
+      };
     }
   }
 

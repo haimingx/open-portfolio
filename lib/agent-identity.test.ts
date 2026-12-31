@@ -224,4 +224,52 @@ describe('agent-identity and auth capabilities', () => {
     });
     expect(second.mergedAnonymousCount).toBe(0);
   });
+
+  it('keeps authenticated actor and preserves anon cookie for retry if mergeAnonymousOwner fails', async () => {
+    const store = new InMemorySessionStore();
+    vi.spyOn(store, 'mergeAnonymousOwner').mockRejectedValueOnce(new Error('DB connection reset'));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const env = { AGENT_ANON_SECRET: TEST_SECRET };
+      const mockAuth: AuthSessionReader = {
+        api: {
+          getSession: vi.fn().mockResolvedValue({
+            user: {
+              id: 'user-oauth-2',
+              name: 'Bob',
+              email: 'bob@example.com',
+              image: null,
+            },
+          }),
+        },
+      };
+
+      const anonToken = createAnonToken('anon-retry-me', TEST_SECRET);
+      const req = new Request('https://example.com/api/agent/sessions', {
+        headers: { cookie: `${DEFAULT_ANON_COOKIE_NAME}=${encodeURIComponent(anonToken)}` },
+      });
+
+      const resolved = await resolveRequestActor(req, {
+        issueAnonIfMissing: false,
+        sessionStore: store,
+        auth: mockAuth,
+        env,
+      });
+
+      // Must NOT downgrade to anonymous
+      expect(resolved.actor).toEqual({
+        kind: 'authenticated',
+        userId: 'user-oauth-2',
+        anonId: 'anon-retry-me',
+      });
+      expect(resolved.user?.id).toBe('user-oauth-2');
+      expect(resolved.mergedAnonymousCount).toBe(0);
+      // Anon cookie is left intact so the next request retries the idempotent merge
+      expect(resolved.setCookieHeaders).toEqual([]);
+      expect(errSpy).toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });
