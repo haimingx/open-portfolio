@@ -79,17 +79,75 @@ export function walletLabel({ address, name }: { address: string; name: string |
 }
 
 const priceCents = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const priceSmall = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumSignificantDigits: 4 });
 
-// Prices span many magnitudes: cents from $1, four significant digits below that, so tiny prices never show as $0.00.
+interface ParsedSmallDecimal {
+  exp: number;
+  zeros: number;
+  digits: string;
+  full: string;
+}
+
+// Expands 0 < abs(n) < 1 into exact fixed decimal digits without ever emitting JS scientific notation (e-).
+function parseSmallDecimal(abs: number, sigDigits = 4): ParsedSmallDecimal | null {
+  if (!Number.isFinite(abs) || abs <= 0 || abs >= 1) return null;
+  const expStr = abs.toExponential(sigDigits - 1);
+  const [mantissa, expPart] = expStr.split('e');
+  const exp = Number(expPart);
+  if (!Number.isFinite(exp)) return null;
+  if (exp >= 0) {
+    return { exp, zeros: 0, digits: '', full: String(Number(expStr)) };
+  }
+  const zeros = -exp - 1;
+  const digits = mantissa.replace('.', '').replace(/0+$/, '') || '0';
+  return {
+    exp,
+    zeros,
+    digits,
+    full: `0.${'0'.repeat(zeros)}${digits}`,
+  };
+}
+
+// Prices span many magnitudes: cents from $1, four significant digits below that (never e- notation), so tiny prices never show as $0.00.
 export function formatPrice(n: number): string {
-  return n >= 1 ? priceCents.format(n) : priceSmall.format(n);
+  if (!Number.isFinite(n)) return '—';
+  const sign = n < 0 ? '-' : '';
+  const abs = Math.abs(n);
+  if (abs === 0) return '$0';
+  if (abs >= 1) return `${sign}${priceCents.format(abs)}`;
+  const parsed = parseSmallDecimal(abs, 4);
+  if (!parsed) return '$0';
+  if (parsed.exp >= 0) return `${sign}$1.00`;
+  return `${sign}$${parsed.full}`;
 }
 
 // Four or more zeros after the decimal point become a subscript count: $0.00003188 → $0.0₄3188, which shows the magnitude at a glance and takes less room.
 export function priceParts(n: number): { lead: string; zeros: number; digits: string } | null {
-  const m = n > 0 && n < 1 ? /^\$0\.(0{4,})(\d+)$/.exec(priceSmall.format(n)) : null;
-  return m ? { lead: '$0.0', zeros: m[1].length, digits: m[2] } : null;
+  if (!Number.isFinite(n) || n <= 0 || n >= 1) return null;
+  const parsed = parseSmallDecimal(n, 4);
+  return parsed && parsed.zeros >= 4 ? { lead: '$0.0', zeros: parsed.zeros, digits: parsed.digits } : null;
+}
+
+export interface SmallAmountParts {
+  lead: string;
+  zeros: number;
+  tail: string;
+  full: string;
+}
+
+// Companion to priceParts for unitless token amounts: 0 < |n| < 0.0001 (4+ leading zeros) -> { lead, zeros, tail, full } with zero scientific notation.
+export function smallAmountParts(n: number): SmallAmountParts | null {
+  if (!Number.isFinite(n)) return null;
+  const abs = Math.abs(n);
+  if (abs === 0 || abs >= 0.0001) return null;
+  const parsed = parseSmallDecimal(abs, 4);
+  if (!parsed || parsed.zeros < 4) return null;
+  const sign = n < 0 ? '-' : '';
+  return {
+    lead: `${sign}0.0`,
+    zeros: parsed.zeros,
+    tail: parsed.digits,
+    full: `${sign}${parsed.full}`,
+  };
 }
 
 // The text a price actually shows (the count in place of the subscript), used to size the column to the longest price.

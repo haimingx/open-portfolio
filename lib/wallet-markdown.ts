@@ -1,7 +1,7 @@
 import { COUNTED_RULE } from './constants';
 import { ENDPOINTS, SOURCE_ROWS } from './data-sources';
 import { countChains, countOf, formatAmount, formatDay, formatMoney, formatShare, formatStamp, walletLabel } from './format';
-import { cardData, groupTokens, type TokenGroup } from './portfolio';
+import { analyzePortfolioRisks, cardData, groupTokens, type TokenGroup } from './portfolio';
 import { storyData } from './story';
 import { CLI_URL } from './site';
 import type { Portfolio } from './types';
@@ -18,15 +18,14 @@ const CHAIN = '{chain}';
 const sources = `${table(['Data', 'Endpoint', 'Source'], [...SOURCE_ROWS.chains(), ...SOURCE_ROWS.tokens(CHAIN), ...SOURCE_ROWS.positions(CHAIN)].map(([label, endpoint, source]) => [label, ENDPOINTS[endpoint].slice(0, 2).join(' '), source]))}\n\n\`${CHAIN}\` is a chain id, such as \`eth\`.`;
 
 // Facts an assistant would otherwise have to work out across both tables; no score or advice, which would need thresholds the data cannot back.
-function risks({ debt, positions, total }: Portfolio, tokens: TokenGroup[], chainName: (id: string) => string): string {
+function risks(portfolio: Portfolio, tokens: TokenGroup[], chainName: (id: string) => string): string {
   const placed = (protocol: string, chain: string) => `${protocol} on ${chainName(chain)}`;
-  const holdings = [...tokens.map((g) => ({ name: g.symbol, value: g.value })), ...positions.map((p) => ({ name: placed(`${p.protocol} position`, p.chain), value: p.net }))];
-  const largest = holdings.reduce((a, b) => (b.value > a.value ? b : a));
-  const borrowed = positions.filter((p) => p.debt > 0);
-  const closest = borrowed.filter((p) => p.health !== null).sort((a, b) => a.health! - b.health!)[0];
+  const summary = analyzePortfolioRisks(portfolio, tokens);
+  const largest = summary.largestHolding!;
+  const closest = summary.lowestHealthPosition;
   return [
-    `Largest holding: ${cell(largest.name)}, ${formatShare(largest.value, total)} of the total.`,
-    debt > 0 ? `Debt: ${formatMoney(debt)} across ${countOf(borrowed.length, 'position')}.` : 'Debt: none.',
+    `Largest holding: ${cell(largest.name)}, ${formatShare(largest.value, portfolio.total)} of the total.`,
+    summary.totalDebt > 0 ? `Debt: ${formatMoney(summary.totalDebt)} across ${countOf(summary.borrowedPositions.length, 'position')}.` : 'Debt: none.',
     ...(closest ? [`Closest to liquidation: ${cell(placed(closest.protocol, closest.chain))}, health factor ${closest.health!.toFixed(2)}. Liquidation usually starts below 1.`] : [])
   ].join('\n');
 }

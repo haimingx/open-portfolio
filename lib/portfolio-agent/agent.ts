@@ -1,0 +1,102 @@
+import 'server-only';
+
+import {
+  createAgentRuntime,
+  createModelRegistryFromEnv,
+  deriveSessionTitle,
+  type AgentRuntime,
+  type ModelRegistry,
+  type SessionStore,
+} from '@/lib/agent-core';
+import { getSessionStore } from '@/lib/agent-identity';
+import {
+  buildPortfolioSystemPrompt,
+  formatPortfolioPageContext,
+  type PortfolioPageContext,
+} from './context';
+import { portfolioClientTools } from './tools/client/page-actions';
+import { createPortfolioServerTools } from './tools/server';
+import {
+  createDefaultWebSearchProvider,
+  type WebSearchProvider,
+} from './web-search-provider';
+
+export function isAiProviderConfigured(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return Boolean(env.AI_API_KEY?.trim());
+}
+
+export function isPortfolioAgentEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return isAiProviderConfigured(env);
+}
+
+export interface PortfolioAgentRuntimeOptions {
+  modelRegistry?: ModelRegistry;
+  sessionStore?: SessionStore;
+  webSearchProvider?: WebSearchProvider;
+  env?: Record<string, string | undefined>;
+  maxSteps?: number;
+  temperature?: number;
+  frequencyPenalty?: number;
+  presencePenalty?: number;
+  maxOutputTokens?: number;
+}
+
+export function createPortfolioAgentRuntime(
+  options: PortfolioAgentRuntimeOptions = {},
+): AgentRuntime<PortfolioPageContext> {
+  const env = options.env ?? process.env;
+  const modelRegistry = options.modelRegistry ?? createModelRegistryFromEnv(env);
+  const sessionStore = options.sessionStore ?? getSessionStore(env);
+  const webSearchProvider =
+    options.webSearchProvider ?? createDefaultWebSearchProvider(env);
+  const serverTools = createPortfolioServerTools({ webSearchProvider });
+
+  return createAgentRuntime<PortfolioPageContext>({
+    modelRegistry,
+    sessionStore,
+    staticSystem: buildPortfolioSystemPrompt(),
+    formatPageContext: formatPortfolioPageContext,
+    tools: [...serverTools, ...portfolioClientTools],
+    maxSteps: options.maxSteps ?? 8,
+    temperature: options.temperature ?? 0.45,
+    frequencyPenalty: options.frequencyPenalty ?? 0.25,
+    presencePenalty: options.presencePenalty ?? 0.15,
+    maxOutputTokens: options.maxOutputTokens ?? 1500,
+    generateTitle: ({ userText }) => deriveSessionTitle(userText),
+    hooks: {
+      onError: ({ sessionId, error }) => {
+        const err = error instanceof Error ? error : null;
+        const rawMessage = err?.message ?? String(error);
+        // Redact any accidental credential/URL tokens before writing to server logs.
+        const safeMessage = rawMessage
+          .replace(/(?:postgres(?:ql)?:\/\/|Bearer\s+)\S+/gi, '[redacted]')
+          .slice(0, 300);
+        console.error('[portfolio-agent] chat error', {
+          sessionId,
+          name: err?.name ?? typeof error,
+          message: safeMessage,
+        });
+      },
+    },
+  });
+}
+
+let testRuntimeOverride: AgentRuntime<PortfolioPageContext> | null = null;
+
+export function setPortfolioAgentRuntimeForTesting(
+  runtime: AgentRuntime<PortfolioPageContext> | null,
+): void {
+  testRuntimeOverride = runtime;
+}
+
+export function getPortfolioAgentRuntime(
+  env: Record<string, string | undefined> = process.env,
+): AgentRuntime<PortfolioPageContext> | null {
+  if (testRuntimeOverride) return testRuntimeOverride;
+  if (!isAiProviderConfigured(env)) return null;
+  return createPortfolioAgentRuntime({ env });
+}

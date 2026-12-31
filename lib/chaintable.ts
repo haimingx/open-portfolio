@@ -1,4 +1,5 @@
 import 'server-only';
+import { isAddress } from 'viem';
 import pkg from '../package.json';
 import { API_ORIGIN } from './data-sources';
 
@@ -129,4 +130,410 @@ export async function invoke<T>(functionId: string, args: unknown[]): Promise<T>
   const data = await slot(() => request<{ success: boolean; error: string | null; result: T }>('/v1/function/invoke', { id: functionId, arguments: args }));
   if (!data.success) throw new ChaintableError(200, -1, `${functionId}: ${data.error ?? 'failed'}`);
   return data.result;
+}
+
+const CHAIN_ID_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
+const MAX_TRANSFER_LIMIT = 60;
+
+export interface TokenTransferRecord {
+  timestamp: string;
+  direction: 'in' | 'out';
+  tokenId: string;
+  symbol: string | null;
+  amount: string;
+  counterparty: string;
+  txHash: string;
+}
+
+export interface RecentTokenTransfersResult {
+  chain: string;
+  address: string;
+  transfers: TokenTransferRecord[];
+  error?: string;
+}
+
+interface RawTransferRow {
+  id?: string;
+  tx_id?: string;
+  tx_hash?: string;
+  transaction_hash?: string;
+  block_timestamp?: string;
+  from_addr?: string;
+  to_addr?: string;
+  token_id?: string;
+  symbol?: string | null;
+  amount?: string | number | null;
+  value?: string | number | null;
+  raw_amount?: string | number | null;
+}
+
+function normalizeTransferTimestamp(value: string | undefined): string {
+  if (!value) return '';
+  return String(value).replace(' ', 'T').replace('+00:00', 'Z');
+}
+
+// Controlled read-only query against token.token_transfer.{chain}: validates EVM address, chain whitelist, and hard limit before splicing SQL.
+export async function getRecentTokenTransfers(params: {
+  chain: string;
+  address: string;
+  limit?: number;
+  allowedChains?: ReadonlySet<string>;
+}): Promise<RecentTokenTransfersResult> {
+  const rawChain = params.chain.trim().toLowerCase();
+  const rawAddress = params.address.trim();
+
+  if (!isAddress(rawAddress)) {
+    return { chain: rawChain, address: rawAddress, transfers: [], error: 'Invalid EVM address.' };
+  }
+  const address = rawAddress.toLowerCase();
+
+  if (!CHAIN_ID_PATTERN.test(rawChain) || (params.allowedChains && !params.allowedChains.has(rawChain))) {
+    return { chain: rawChain, address, transfers: [], error: `Unsupported chain "${rawChain}".` };
+  }
+
+  const limit = Math.min(MAX_TRANSFER_LIMIT, Math.max(1, Math.floor(params.limit ?? 10)));
+  const tableId = `token.token_transfer.${rawChain}`;
+
+  try {
+    const [outgoing, incoming] = await Promise.all([
+      rowQuery<RawTransferRow>(
+        tableId,
+        `SELECT * FROM ${tableId} WHERE from_addr = '${address}' ORDER BY block_timestamp DESC LIMIT ${limit}`,
+      ),
+      rowQuery<RawTransferRow>(
+        tableId,
+        `SELECT * FROM ${tableId} WHERE to_addr = '${address}' ORDER BY block_timestamp DESC LIMIT ${limit}`,
+      ),
+    ]);
+
+    const seen = new Set<string>();
+    const combined: TokenTransferRecord[] = [];
+    const pushRows = (rows: RawTransferRow[], direction: 'in' | 'out') => {
+      for (const row of rows) {
+        const txHash = String(row.tx_id || row.tx_hash || row.transaction_hash || row.id || '');
+        const tokenId = String(row.token_id ?? '').toLowerCase();
+        const timestamp = normalizeTransferTimestamp(row.block_timestamp);
+        const dedupeKey = `${row.id || txHash}:${tokenId}:${direction}:${row.from_addr ?? ''}:${row.to_addr ?? ''}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+
+        const rawAmount = row.amount ?? row.value ?? row.raw_amount ?? '0';
+        const counterparty = String(direction === 'out' ? (row.to_addr ?? '') : (row.from_addr ?? '')).toLowerCase();
+        combined.push({
+          timestamp,
+          direction,
+          tokenId,
+          symbol: row.symbol ?? null,
+          amount: String(rawAmount),
+          counterparty,
+          txHash,
+        });
+      }
+    };
+
+    pushRows(outgoing, 'out');
+    pushRows(incoming, 'in');
+    combined.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+
+    return { chain: rawChain, address, transfers: combined.slice(0, limit) };
+  } catch (error) {
+    return {
+      chain: rawChain,
+      address,
+      transfers: [],
+      error: error instanceof Error ? error.message : 'Failed to query recent transfers.',
+    };
+  }
+}
+
+const SAFE_CHAIN_SLUG = /^[a-z0-9_-]{1,24}$/;
+const SAFE_TOKEN_HEX = /^0x[a-f0-9]{40}$/;
+const SAFE_SYMBOL_PATTERN = /^[A-Z0-9._-]{1,20}$/;
+
+function sanitizeChainSlug(chain: string): string {
+  const normalized = chain.trim().toLowerCase();
+  if (!SAFE_CHAIN_SLUG.test(normalized)) {
+    throw new Error(`Invalid chain id "${chain}".`);
+  }
+  return normalized;
+}
+
+function sanitizeTokenHex(tokenId: string): string {
+  const normalized = tokenId.trim().toLowerCase();
+  if (!SAFE_TOKEN_HEX.test(normalized)) {
+    throw new Error(`Invalid token address "${tokenId}".`);
+  }
+  return normalized;
+}
+
+function sanitizeSymbol(symbol: string): string {
+  const normalized = symbol.trim().toUpperCase();
+  if (!SAFE_SYMBOL_PATTERN.test(normalized)) {
+    throw new Error(`Invalid token symbol "${symbol}".`);
+  }
+  return normalized;
+}
+
+export interface OnchainTokenPrice {
+  id: string;
+  priceUsd: number;
+  timeAt: string;
+}
+
+export async function getOnchainTokenPrices(
+  chain: string,
+  tokenIds: string[],
+): Promise<Map<string, OnchainTokenPrice>> {
+  const safeChain = sanitizeChainSlug(chain);
+  const safeIds = [...new Set(tokenIds.map((id) => sanitizeTokenHex(id)))];
+  if (!safeIds.length) return new Map();
+
+  const rows = await rowGetAll<{ id: string; value?: number | null; time_at?: string }>(
+    `price.price.${safeChain}`,
+    safeIds,
+  );
+  const result = new Map<string, OnchainTokenPrice>();
+  for (const row of rows) {
+    const id = String(row.id ?? '').toLowerCase();
+    if (typeof row.value === 'number' && Number.isFinite(row.value) && row.value > 0) {
+      result.set(id, {
+        id,
+        priceUsd: row.value,
+        timeAt: row.time_at ? String(row.time_at) : '',
+      });
+    }
+  }
+  return result;
+}
+
+export interface OnchainTokenDetail {
+  chainId: string;
+  id: string;
+  symbol: string;
+  name: string;
+  decimals: number;
+  priceUsd: number | null;
+  logoUrl: string | null;
+}
+
+export async function getOnchainTokenDetail(
+  chain: string,
+  tokenId: string,
+): Promise<OnchainTokenDetail | null> {
+  const safeChain = sanitizeChainSlug(chain);
+  const safeId = sanitizeTokenHex(tokenId);
+
+  const raw = await invoke<{
+    chain_id?: string;
+    id?: string;
+    symbol?: string;
+    name?: string;
+    decimals?: number;
+    price?: number | null;
+    logo_url?: string | null;
+  } | null>('token.api.token', [safeChain, safeId]);
+
+  if (!raw || !raw.id) return null;
+  return {
+    chainId: String(raw.chain_id ?? safeChain),
+    id: String(raw.id).toLowerCase(),
+    symbol: String(raw.symbol ?? '').trim() || safeId.slice(0, 8),
+    name: String(raw.name ?? raw.symbol ?? '').trim(),
+    decimals: typeof raw.decimals === 'number' ? raw.decimals : 18,
+    priceUsd:
+      typeof raw.price === 'number' && Number.isFinite(raw.price) && raw.price > 0
+        ? raw.price
+        : null,
+    logoUrl: typeof raw.logo_url === 'string' && raw.logo_url ? raw.logo_url : null,
+  };
+}
+
+export async function getOnchainTokenHistoryPrice(
+  chain: string,
+  tokenId: string,
+  timestampSec: number,
+): Promise<{ priceUsd: number | null }> {
+  const safeChain = sanitizeChainSlug(chain);
+  const safeId = sanitizeTokenHex(tokenId);
+  const safeTs = Math.floor(timestampSec);
+  if (!Number.isFinite(safeTs) || safeTs <= 0) {
+    throw new Error(`Invalid timestamp "${timestampSec}".`);
+  }
+
+  const raw = await invoke<{ price?: number | null } | null>('token.api.token.history_price', [
+    safeChain,
+    safeId,
+    safeTs,
+  ]);
+  const price =
+    raw && typeof raw.price === 'number' && Number.isFinite(raw.price) && raw.price > 0
+      ? raw.price
+      : null;
+  return { priceUsd: price };
+}
+
+export interface CexPairRateEntry {
+  cexId: string;
+  rate: number;
+  updatedAt: string;
+}
+
+export interface CexPairRatesResult {
+  baseSymbol: string;
+  quoteSymbol: string;
+  medianRate: number | null;
+  updatedAt: string | null;
+  rates: CexPairRateEntry[];
+}
+
+export async function getCexPairRates(
+  baseSymbol: string,
+  quoteSymbol = 'USDT',
+): Promise<CexPairRatesResult> {
+  const safeBase = sanitizeSymbol(baseSymbol);
+  const safeQuote = sanitizeSymbol(quoteSymbol);
+
+  const rows = await rowQuery<{
+    cex_id?: string;
+    rate?: number | null;
+    token_multiplier?: number | null;
+    updated_at?: string;
+  }>(
+    'cex.cex_pair_rate',
+    `SELECT * FROM cex.cex_pair_rate WHERE base_symbol = '${safeBase}' AND quote_symbol = '${safeQuote}' LIMIT 10`,
+  );
+
+  const rates: CexPairRateEntry[] = [];
+  for (const row of rows) {
+    if (typeof row.rate !== 'number' || !Number.isFinite(row.rate) || row.rate <= 0) continue;
+    const mult =
+      typeof row.token_multiplier === 'number' && row.token_multiplier > 0
+        ? row.token_multiplier
+        : 1;
+    rates.push({
+      cexId: String(row.cex_id ?? 'cex'),
+      rate: row.rate / mult,
+      updatedAt: row.updated_at ? String(row.updated_at) : '',
+    });
+  }
+
+  rates.sort((a, b) => a.rate - b.rate);
+  let medianRate: number | null = null;
+  if (rates.length > 0) {
+    const mid = Math.floor(rates.length / 2);
+    medianRate =
+      rates.length % 2 === 1
+        ? rates[mid].rate
+        : (rates[mid - 1].rate + rates[mid].rate) / 2;
+  }
+
+  const latestUpdatedAt =
+    rates
+      .map((r) => r.updatedAt)
+      .filter(Boolean)
+      .sort()
+      .at(-1) ?? null;
+
+  return {
+    baseSymbol: safeBase,
+    quoteSymbol: safeQuote,
+    medianRate,
+    updatedAt: latestUpdatedAt,
+    rates,
+  };
+}
+
+export interface CexDailyKline {
+  openTimeAt: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  cexId: string;
+}
+
+export async function getCexDailyKlines(
+  baseSymbol: string,
+  limit = 7,
+  quoteSymbol = 'USDT',
+): Promise<CexDailyKline[]> {
+  const safeBase = sanitizeSymbol(baseSymbol);
+  const safeQuote = sanitizeSymbol(quoteSymbol);
+  const safeLimit = Math.min(30, Math.max(1, Math.floor(limit)));
+
+  const parseRows = (
+    rows: Array<{
+      cex_id?: string;
+      open_time_at?: string;
+      open?: number;
+      high?: number;
+      low?: number;
+      close?: number;
+      volume?: number;
+      token_multiplier?: number | null;
+    }>,
+  ): CexDailyKline[] => {
+    const byTime = new Map<string, CexDailyKline>();
+    for (const r of rows) {
+      if (
+        !r.open_time_at ||
+        typeof r.close !== 'number' ||
+        !Number.isFinite(r.close) ||
+        r.close <= 0
+      ) {
+        continue;
+      }
+      const mult =
+        typeof r.token_multiplier === 'number' && r.token_multiplier > 0
+          ? r.token_multiplier
+          : 1;
+      const openTimeAt = String(r.open_time_at);
+      if (byTime.has(openTimeAt)) continue;
+      byTime.set(openTimeAt, {
+        openTimeAt,
+        open: (typeof r.open === 'number' ? r.open : r.close) / mult,
+        high: (typeof r.high === 'number' ? r.high : r.close) / mult,
+        low: (typeof r.low === 'number' ? r.low : r.close) / mult,
+        close: r.close / mult,
+        volume: typeof r.volume === 'number' && Number.isFinite(r.volume) ? r.volume : 0,
+        cexId: String(r.cex_id ?? 'cex'),
+      });
+    }
+    return [...byTime.values()]
+      .sort((a, b) => b.openTimeAt.localeCompare(a.openTimeAt))
+      .slice(0, safeLimit);
+  };
+
+  let rows = await rowQuery<{
+    cex_id?: string;
+    open_time_at?: string;
+    open?: number;
+    high?: number;
+    low?: number;
+    close?: number;
+    volume?: number;
+    token_multiplier?: number | null;
+  }>(
+    'cex.cex_pair_kline_1d',
+    `SELECT * FROM cex.cex_pair_kline_1d WHERE cex_id = 'binance' AND base_symbol = '${safeBase}' AND quote_symbol = '${safeQuote}' ORDER BY open_time_at DESC LIMIT ${safeLimit}`,
+  );
+
+  if (rows.length === 0) {
+    rows = await rowQuery<{
+      cex_id?: string;
+      open_time_at?: string;
+      open?: number;
+      high?: number;
+      low?: number;
+      close?: number;
+      volume?: number;
+      token_multiplier?: number | null;
+    }>(
+      'cex.cex_pair_kline_1d',
+      `SELECT * FROM cex.cex_pair_kline_1d WHERE base_symbol = '${safeBase}' AND quote_symbol = '${safeQuote}' ORDER BY open_time_at DESC LIMIT ${Math.min(30, safeLimit * 3)}`,
+    );
+  }
+
+  return parseRows(rows);
 }
