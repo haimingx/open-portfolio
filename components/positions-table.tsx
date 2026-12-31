@@ -1,9 +1,10 @@
 'use client';
 
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { formatShare } from '@/lib/format';
 import { healthLevel, previewList } from '@/lib/portfolio';
 import { useToggleSet } from '@/lib/use-toggle-set';
+import { useOptionalPageController } from './agent/page-controller';
 import { Amount } from './amount';
 import { Caret } from './caret';
 import { Money } from './money';
@@ -13,6 +14,14 @@ import { SOURCE_ROWS } from '@/lib/data-sources';
 import { DataSource } from './data-source';
 import { Logo } from './logo';
 import { Rail } from './rail';
+
+function AskLineIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <path d="M8 2.25 9.5 6.5 13.75 8 9.5 9.5 8 13.75 6.5 9.5 2.25 8 6.5 6.5Z" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 function AssetRows({ title, rows }: { title: string; rows: PositionAsset[] }) {
   if (!rows.length) return null;
@@ -37,51 +46,122 @@ function AssetRows({ title, rows }: { title: string; rows: PositionAsset[] }) {
   );
 }
 
-export function PositionsTable({ positions, total, chainName, curl, sourceChain, scope }: {
+export function PositionsTable({ positions, total, chainName, curl, sourceChain, scope, focusedKey }: {
   positions: Position[]; total: number; chainName: (id: string) => string; curl: string; sourceChain: string | null; scope: string[] | null;
+  focusedKey?: { key: string; nonce: number } | null;
 }) {
+  const controller = useOptionalPageController();
   const [open, toggle] = useToggleSet();
   const [all, setAll] = useState(false);
-  const { visible, expandable } = previewList(positions, all);
+  const [highlightKey, setHighlightKey] = useState<string | null>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+
+  const focusedMatch = focusedKey
+    ? positions.find((p) => `${p.chain}:${p.poolId}` === focusedKey.key)
+    : undefined;
+  const effectiveShowAll = all || Boolean(focusedMatch);
+  const { visible, expandable } = previewList(positions, effectiveShowAll);
+
+  useEffect(() => {
+    if (!focusedKey || !focusedMatch) return;
+    const matchKey = `${focusedMatch.chain}:${focusedMatch.poolId}`;
+    const row = sectionRef.current?.querySelector<HTMLElement>(
+      `tr[data-item-key="${CSS.escape(matchKey)}"]`,
+    );
+    row?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const start = setTimeout(() => setHighlightKey(matchKey), 0);
+    const clear = setTimeout(() => setHighlightKey(null), 2200);
+    return () => {
+      clearTimeout(start);
+      clearTimeout(clear);
+    };
+  }, [focusedKey, focusedMatch]);
+
   return (
-    <section className="block" aria-label="Positions">
+    <section ref={sectionRef} className="block" aria-label="Positions">
       <Rail title="Positions" value={positions.reduce((s, p) => s + p.net, 0)} total={total} />
       <div>
         {positions.length ? (
-          <table>
+          <table className="wallet-table">
             {/* A position's Value is its net value; amounts and prices appear only in the expanded details, with headings in each group's title row */}
             <colgroup><col /><col className="c-value" /><col className="c-share" /></colgroup>
             <thead><tr><th scope="col">Position</th><th scope="col">Value</th><th scope="col" className="hide-phone">Share</th></tr></thead>
             <tbody>
               {visible.map((p) => {
                 const key = `${p.chain}:${p.poolId}`;
-                const expanded = open.has(key);
+                const expanded = open.has(key) || (focusedMatch ? `${focusedMatch.chain}:${focusedMatch.poolId}` === key : false);
+                const triggerAsk = controller?.agentEnabled
+                  ? () =>
+                      controller.openAgent(
+                        `Analyze the ${p.protocol} ${p.kind} position on ${chainName(p.chain)}: collateral, debt, and liquidation risk.`,
+                        {
+                          focusedEntity: {
+                            kind: 'position',
+                            key,
+                            label: `${p.protocol} ${p.kind}`,
+                            chain: p.chain,
+                          },
+                        },
+                      )
+                  : undefined;
+
                 return (
                   <Fragment key={key}>
-                    <tr>
+                    <tr
+                      data-item-key={key}
+                      className={highlightKey === key ? 'agent-focused-row' : undefined}
+                    >
                       <td>
-                        <button className="position" aria-expanded={expanded} onClick={() => toggle(key)}>
-                          <span className="asset">
-                            <Logo src={p.protocolLogoUrl} label={p.protocol} />
-                            <span className="text">
-                              <span className="title"><span className="strong">{p.protocol}</span><Caret /></span>
-                              <span className="sub">{p.kind}{p.assets.length ? `, ${p.assets.join(' and ')}` : ''} on {chainName(p.chain)}</span>
-                              {/* Debt and health factor describe the same thing, so they share a line that shows without expanding */}
-                              {p.debt > 0 && <span className="sub">Borrowed <Money value={p.debt} />{p.health !== null && <> · <span className={`health ${healthLevel(p.health) ?? ''}`}>Health factor {p.health.toFixed(2)}</span></>}</span>}
+                        <span className="asset asset-top">
+                          <Logo src={p.protocolLogoUrl} label={p.protocol} />
+                          <span className="text">
+                            <span className="title agent-title-inline">
+                              <button
+                                type="button"
+                                className="position agent-title-toggle"
+                                aria-expanded={expanded}
+                                onClick={() => toggle(key)}
+                              >
+                                <span className="strong">{p.protocol}</span>
+                                <Caret />
+                              </button>
+                              {triggerAsk && (
+                                <button
+                                  type="button"
+                                  className="agent-row-ask"
+                                  aria-label={`Ask AI about ${p.protocol} position`}
+                                  title={`Ask AI about ${p.protocol}`}
+                                  onClick={triggerAsk}
+                                >
+                                  <AskLineIcon />
+                                  <span>Ask</span>
+                                </button>
+                              )}
                             </span>
+                            <span className="sub">{p.kind}{p.assets.length ? `, ${p.assets.join(' and ')}` : ''} on {chainName(p.chain)}</span>
+                            {/* Debt and health factor describe the same thing, so they share a line that shows without expanding */}
+                            {p.debt > 0 && <span className="sub">Borrowed <Money value={p.debt} />{p.health !== null && <> · <span className={`health ${healthLevel(p.health) ?? ''}`}>Health factor {p.health.toFixed(2)}</span></>}</span>}
                           </span>
-                        </button>
+                        </span>
                       </td>
                       <td className="strong"><Money value={p.net} /></td>
                       <td className="quiet hide-phone">{formatShare(p.net, total)}</td>
                     </tr>
                     {expanded && (
-                      <tr className="position-detail">
+                      <tr className={highlightKey === key ? 'position-detail agent-focused-row' : 'position-detail'}>
                         <td colSpan={3}>
                           <div className="ledger">
                             <AssetRows title="Supplied" rows={p.supplied} />
                             <AssetRows title="Borrowed" rows={p.borrowed} />
                             <AssetRows title="Rewards" rows={p.rewards} />
+                            {triggerAsk && (
+                              <div className="agent-detail-ask">
+                                <button type="button" onClick={triggerAsk}>
+                                  <AskLineIcon />
+                                  <span>Ask AI about this holding →</span>
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -94,7 +174,7 @@ export function PositionsTable({ positions, total, chainName, curl, sourceChain,
         ) : <p className="omitted" style={{ borderTop: 0, paddingTop: 0 }}>No positions on these chains.</p>}
         {expandable && (
           <div className="more">
-            <button className="text-btn" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${positions.length} positions`}</button>
+            <button className="text-btn" onClick={() => setAll(!effectiveShowAll)}>{effectiveShowAll ? 'Show fewer' : `Show all ${positions.length} positions`}</button>
           </div>
         )}
         <DataSource rows={SOURCE_ROWS.positions(sourceChain ?? '{chain}')} chain={sourceChain} scope={scope} curl={curl} />

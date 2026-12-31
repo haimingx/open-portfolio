@@ -17,6 +17,7 @@ import { SOURCE_ROWS } from '@/lib/data-sources';
 import { getPortfolio, walletsReadySoon } from '@/lib/fetch-portfolio';
 import { countChains, formatCompactMoney, formatStamp, shortAddress, walletLabel } from '@/lib/format';
 import { splitLayers } from '@/lib/portfolio';
+import { isPortfolioAgentEnabled } from '@/lib/portfolio-agent/agent';
 import { storyData } from '@/lib/story';
 import type { Portfolio } from '@/lib/types';
 import { parseView } from '@/lib/view-state';
@@ -99,7 +100,14 @@ async function Comparison({ first, second, query }: { first: Route; second: Rout
   const title = `${walletLabel(a)} vs ${walletLabel(b)}`;
   const partial = a.failedChains.length > 0 || b.failedChains.length > 0;
   return (
-    <CompareShell title={title} firstPath={first.path} secondPath={second.path}>
+    <CompareShell
+      title={title}
+      firstPath={first.path}
+      secondPath={second.path}
+      firstWallet={{ address: a.address, ensName: a.name, label: walletLabel(a) }}
+      secondWallet={{ address: b.address, ensName: b.name, label: walletLabel(b) }}
+      agentEnabled={isPortfolioAgentEnabled()}
+    >
       <h1 className="sr-status">{title}</h1>
       <section className="vs-lead">
         <p className="vs-stamp">As of {formatStamp(a.generatedAt)}{partial ? '. Part of this comparison could not be read, so neither side is marked ahead.' : ''}</p>

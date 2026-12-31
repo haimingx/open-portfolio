@@ -13,16 +13,26 @@ import { AskAiMenu } from './ask-ai-menu';
 import { CompareMenu } from './compare-menu';
 import { SectionsMenu } from './sections-menu';
 import { ShareDialog } from './share-dialog';
+import { ThemeToggle } from './theme-toggle';
 import type { Story } from '@/lib/story';
 
-export function TopBar({ portfolio, story, view, others, onViewChange }: {
+export function TopBar({ portfolio, story, view, others, onViewChange, sharing: controlledSharing, onSharingChange }: {
   portfolio: Portfolio; story: Story | null; view: ViewState; others: Others | null; onViewChange: (next: ViewState) => void;
+  sharing?: boolean; onSharingChange?: (open: boolean) => void;
 }) {
   const [openMenu, setOpenMenu] = useState<'sections' | 'ask' | 'compare' | null>(null);
   const pathname = usePathname();
-  const [sharing, setSharing] = useState(false);
+  const [localSharing, setLocalSharing] = useState(false);
+  const sharing = controlledSharing ?? localSharing;
+  const setSharing = useCallback(
+    (next: boolean) => {
+      if (onSharingChange) onSharingChange(next);
+      else setLocalSharing(next);
+    },
+    [onSharingChange],
+  );
   const sectionsButton = useRef<HTMLButtonElement>(null);
-  const askButton = useRef<HTMLButtonElement>(null);
+  const askMenuButton = useRef<HTMLButtonElement>(null);
   const compareButton = useRef<HTMLButtonElement>(null);
   const shareButton = useRef<HTMLButtonElement>(null);
 
@@ -32,7 +42,7 @@ export function TopBar({ portfolio, story, view, others, onViewChange }: {
       if (e.key !== 'Escape' || sharing) return;
       if (openMenu) {
         setOpenMenu(null);
-        ({ sections: sectionsButton, ask: askButton, compare: compareButton })[openMenu].current?.focus();
+        ({ sections: sectionsButton, ask: askMenuButton, compare: compareButton })[openMenu].current?.focus();
       } else if (view.chain) {
         onViewChange({ ...view, chain: null });
       }
@@ -44,7 +54,7 @@ export function TopBar({ portfolio, story, view, others, onViewChange }: {
   const closeShare = useCallback(() => {
     setSharing(false);
     shareButton.current?.focus();
-  }, []);
+  }, [setSharing]);
 
   const chain = view.chain && view.chain !== 'other' ? portfolio.chains.find((c) => c.id === view.chain) : undefined;
   const selected = view.chain === 'other' && others
@@ -74,9 +84,33 @@ export function TopBar({ portfolio, story, view, others, onViewChange }: {
         </span>
       )}
       <div className="tools">
-        <SectionsMenu view={view} onViewChange={onViewChange} open={openMenu === 'sections'} onOpenChange={(open) => setOpenMenu(open ? 'sections' : null)} buttonRef={sectionsButton} />
-        <AskAiMenu open={openMenu === 'ask'} onOpenChange={(open) => setOpenMenu(open ? 'ask' : null)} buttonRef={askButton} />
-        <CompareMenu wallet={pathname.slice(1)} name={portfolio.name} card={view.card} open={openMenu === 'compare'} onOpenChange={(open) => setOpenMenu(open ? 'compare' : null)} buttonRef={compareButton} />
+        <SectionsMenu
+          view={view}
+          onViewChange={onViewChange}
+          open={openMenu === 'sections'}
+          onOpenChange={(open) => setOpenMenu(open ? 'sections' : null)}
+          buttonRef={sectionsButton}
+          counts={{
+            chains: portfolio.chains.length,
+            tokens: portfolio.tokens.length,
+            positions: portfolio.positions.length,
+          }}
+        />
+        <AskAiMenu
+          menuOpen={openMenu === 'ask'}
+          onMenuOpenChange={(open) => setOpenMenu(open ? 'ask' : null)}
+          menuButtonRef={askMenuButton}
+          onActivate={() => setOpenMenu(null)}
+        />
+        <CompareMenu
+          wallet={pathname.slice(1)}
+          name={portfolio.name}
+          card={view.card}
+          open={openMenu === 'compare'}
+          onOpenChange={(open) => setOpenMenu(open ? 'compare' : null)}
+          buttonRef={compareButton}
+        />
+        <ThemeToggle />
         <button ref={shareButton} className="primary" aria-haspopup="dialog" onClick={() => setSharing(true)}>Share</button>
       </div>
       {sharing && (
