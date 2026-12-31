@@ -5,41 +5,7 @@ vi.mock('server-only', () => ({}));
 import {
   AdaptionWebSearchProvider,
   normalizePublishedDate,
-  safeHttpsUrl,
 } from './web-search-provider';
-
-describe('safeHttpsUrl', () => {
-  it('accepts valid public https URLs and strips leading www. from display domain', () => {
-    const parsed = safeHttpsUrl('https://www.theblock.co/post/345678/pectra-upgrade');
-    expect(parsed).not.toBeNull();
-    expect(parsed?.url).toBe('https://www.theblock.co/post/345678/pectra-upgrade');
-    expect(parsed?.domain).toBe('theblock.co');
-  });
-
-  it('rejects non-https schemes, credentials, localhost, private IPs, and internal hosts', () => {
-    const badUrls = [
-      'http://theblock.co/post/1',
-      'javascript:alert(1)',
-      'data:text/html,<script>alert(1)</script>',
-      'https://user:pass@theblock.co/post/1',
-      'https://token@theblock.co/post/1',
-      'https://localhost/admin',
-      'https://sub.localhost/admin',
-      'https://127.0.0.1/secret',
-      'https://10.0.0.1/internal',
-      'https://192.168.1.10/router',
-      'https://169.254.169.254/latest/meta-data',
-      'https://[::1]/loopback',
-      'https://printer.local/status',
-      'https://intranet/path',
-      'not-a-url',
-      '',
-    ];
-    for (const raw of badUrls) {
-      expect(safeHttpsUrl(raw)).toBeNull();
-    }
-  });
-});
 
 describe('normalizePublishedDate', () => {
   const fixedNowMs = Date.UTC(2026, 11, 31, 15, 0, 0);

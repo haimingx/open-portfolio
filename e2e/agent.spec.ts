@@ -961,6 +961,37 @@ test.describe('Built-in Page Agent', () => {
         },
         {
           type: 'data-ui-card',
+          id: 'c-cov',
+          data: {
+            cardId: 'c-cov',
+            cardType: 'coverage-check',
+            title: 'Coverage: USDC',
+            payload: {
+              query: 'USDC',
+              matchedCount: 1,
+              matches: [{ symbol: 'USDC', chain: 'base', chainName: 'Base' }],
+            },
+          },
+        },
+        {
+          type: 'data-ui-card',
+          id: 'c-price-slug',
+          data: {
+            cardId: 'c-price-slug',
+            cardType: 'token-price',
+            title: 'ETH Price',
+            payload: {
+              symbol: 'ETH',
+              chain: 'base',
+              // Deliberately pass raw lowercase slug to verify client display-name normalization
+              chainName: 'base',
+              source: 'market',
+              priceUsd: 1628.98,
+            },
+          },
+        },
+        {
+          type: 'data-ui-card',
           id: 'c-tx',
           data: {
             cardId: 'c-tx',
@@ -971,7 +1002,7 @@ test.describe('Built-in Page Agent', () => {
               chains: ['eth'],
               transfers: Array.from({ length: 8 }, (_, idx) => ({
                 chain: 'eth',
-                timestamp: `2026-12-31T0${idx}:15:00Z`,
+                timestamp: idx === 0 ? '2027-01-01T00:15:00Z' : `2026-12-31T0${idx}:15:00Z`,
                 direction: idx % 2 === 0 ? 'in' : 'out',
                 symbol: 'USDC',
                 tokenId: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
@@ -1028,6 +1059,16 @@ test.describe('Built-in Page Agent', () => {
     await expect(riskCard).toContainText('Health factor 1.05 (−4.8% buffer)');
     await expect(riskCard.locator('.agent-card-summary')).toContainText('USDC (94.3%)');
 
+    // CoverageCheckCard opens in a new tab to preserve active wallet chat, and TokenPriceCard normalizes raw chain slugs
+    const covCard = drawer.locator('[data-card-type="coverage-check"]');
+    const covLink = covCard.locator('a.agent-card-action-link');
+    await expect(covLink).toHaveAttribute('target', '_blank');
+    await expect(covLink).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(covLink).toHaveText('Browse full coverage ↗');
+
+    const slugPriceCard = drawer.locator('[data-card-type="token-price"]');
+    await expect(slugPriceCard).toContainText('· Base');
+
     // TransferListCard: typographic In/Out (zero pills), verified clickable Etherscan link, expandable wash footer, zero overflow
     const txCard = drawer.locator('[data-card-type="transfer-list"]');
     await expect(txCard).toHaveCSS('border-radius', '0px');
@@ -1044,7 +1085,11 @@ test.describe('Built-in Page Agent', () => {
     await expect(firstExplorerLink).toHaveAttribute('target', '_blank');
     await expect(firstExplorerLink).toHaveAttribute('rel', 'noopener noreferrer nofollow');
     await expect(firstExplorerLink).toContainText('0x562412…a48d');
-    await expect(txCard.locator('.agent-tx-sub').first()).toContainText('12-31 00:15');
+    const firstTxTime = txCard.locator('.agent-tx-sub span[title]').first();
+    await expect(firstTxTime).toHaveText('2027-01-01 00:15 UTC');
+    await expect(firstTxTime).toHaveAttribute('title', /Jan 1, 2027/);
+    const secondTxTime = txCard.locator('.agent-tx-sub span[title]').nth(1);
+    await expect(secondTxTime).toHaveText('2026-12-31 01:15 UTC');
     const txToggle = txCard.getByRole('button', { name: /Show all 8/ });
     await expect(txToggle).toBeVisible();
     await txToggle.click();
@@ -1055,6 +1100,9 @@ test.describe('Built-in Page Agent', () => {
     await expect(txCard.locator('.agent-card-head-meta')).toHaveText('Ethereum · 6 of 8 txs');
     const txOverflow = await txCard.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(txOverflow).toBeLessThanOrEqual(1);
+    // Verify narrow 340px mobile viewport keeps cross-year UTC transfer timestamps overflow-free
+    await page.setViewportSize({ width: 340, height: 640 });
+    expect(await txCard.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   });
 
   test('ThemeToggle sits between VS and Share, flips Light/Dark immediately across host and Assistant, persists across reload, and fits 1024px docked + 320px phone', async ({ page }) => {

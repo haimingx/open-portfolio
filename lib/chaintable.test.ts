@@ -5,12 +5,15 @@ vi.mock('server-only', () => ({}));
 import {
   ChaintableError,
   getCexDailyKlines,
+  getCexHourlyKlines,
   getCexPairRates,
   getOnchainTokenDetail,
   getOnchainTokenHistoryPrice,
   getOnchainTokenPrices,
   getRecentTokenTransfers,
   leafage,
+  normalizeTransferTimestamp,
+  parseRetryAfterMs,
   rowGet,
   rowGetAll,
   rowQuery,
@@ -94,6 +97,23 @@ describe('chaintable client', () => {
     replies(fail(429, 40080, { 'Retry-After': '30' }));
     await expect(rowGet('token.token.eth', ['a'])).rejects.toMatchObject({ status: 429 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('parses both numeric and RFC 9110 HTTP-date Retry-After headers cleanly', async () => {
+    const now = Date.UTC(2026, 11, 31, 15, 0, 0);
+    expect(parseRetryAfterMs(null, now)).toBeNull();
+    expect(parseRetryAfterMs('2', now)).toBe(2000);
+    expect(parseRetryAfterMs('Thu, 31 Dec 2026 15:00:02 GMT', now)).toBe(2000);
+    expect(parseRetryAfterMs('Thu, 31 Dec 2026 14:59:58 GMT', now)).toBe(0);
+    expect(Number.isNaN(parseRetryAfterMs('not-a-date', now))).toBe(true);
+
+    // Past HTTP-date Retry-After triggers an immediate retry instead of failing on NaN
+    replies(
+      fail(429, 40080, { 'Retry-After': 'Thu, 01 Jan 2026 00:00:00 GMT' }),
+      ok({ rows: [{ id: 'recovered' }] }),
+    );
+    expect(await rowGet('token.token.eth', ['recovered'])).toEqual([{ id: 'recovered' }]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('gives every request a timeout', async () => {
@@ -233,5 +253,78 @@ describe('chaintable client', () => {
     const res = await getRecentTokenTransfers({ chain: 'eth', address: addr, limit: 24 });
     expect(res.transfers).toHaveLength(1);
     expect(res.transfers[0].txHash).toBe(realTxId);
+  });
+
+  it('appends Z to timezone-less SQL transfer timestamps, sorts numerically, and sanitizes upstream transfer errors', async () => {
+    expect(normalizeTransferTimestamp('2026-12-31 12:00:00')).toBe('2026-12-31T12:00:00Z');
+    expect(normalizeTransferTimestamp('2026-12-31 12:00:00.250')).toBe('2026-12-31T12:00:00.250Z');
+    expect(normalizeTransferTimestamp('2026-12-31 12:00:00+00:00')).toBe('2026-12-31T12:00:00Z');
+
+    const addr = '0xd8da6bf26964af9d7eed9e03e53415d37aa96045';
+    replies(
+      ok({
+        rows: [
+          {
+            id: 'r1',
+            tx_id: '0x1111',
+            block_timestamp: '2026-12-31 23:59:59',
+            from_addr: addr,
+            to_addr: '0x00000000000000000000000000000000000000bb',
+            token_id: '0xusdc',
+            symbol: 'USDC',
+            amount: '10',
+          },
+        ],
+      }),
+      ok({
+        rows: [
+          {
+            id: 'r2',
+            tx_id: '0x2222',
+            block_timestamp: '2027-01-01 00:00:01.500',
+            from_addr: '0x00000000000000000000000000000000000000bb',
+            to_addr: addr,
+            token_id: '0xusdc',
+            symbol: 'USDC',
+            amount: '20',
+          },
+        ],
+      }),
+    );
+
+    const sorted = await getRecentTokenTransfers({ chain: 'eth', address: addr, limit: 10 });
+    expect(sorted.transfers.map((t) => t.timestamp)).toEqual([
+      '2027-01-01T00:00:01.500Z',
+      '2026-12-31T23:59:59Z',
+    ]);
+
+    // Upstream 502 error must NOT leak raw /v1/table/row/query path
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      replies(fail(502, 50106), fail(502, 50106));
+      const failed = await getRecentTokenTransfers({ chain: 'eth', address: addr, limit: 10 });
+      expect(failed.transfers).toEqual([]);
+      expect(failed.error).toBe('Unable to read recent transfers on eth.');
+      expect(failed.error).not.toContain('/v1/table/row/query');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('reads CEX 1h klines with binance preference, fallback, and UTC numeric ordering', async () => {
+    replies(
+      ok({ rows: [] }),
+      ok({
+        rows: [
+          { cex_id: 'okx', open_time_at: '2026-12-31 14:00:00', open: 50700, high: 50900, low: 50500, close: 50800, volume: 1200 },
+          { cex_id: 'okx', open_time_at: '2026-12-31 15:00:00', open: 50800, high: 51000, low: 50750, close: 50950, volume: 900 },
+        ],
+      }),
+    );
+
+    const hourly = await getCexHourlyKlines('btc', 28);
+    expect(hourly).toHaveLength(2);
+    expect(hourly[0].openTimeAt).toBe('2026-12-31T15:00:00Z');
+    expect(hourly[1].openTimeAt).toBe('2026-12-31T14:00:00Z');
   });
 });

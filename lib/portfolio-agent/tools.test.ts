@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   getOnchainTokenHistoryPrice: vi.fn(),
   getCexPairRates: vi.fn(),
   getCexDailyKlines: vi.fn(),
+  getCexHourlyKlines: vi.fn(),
 }));
 
 vi.mock('@/lib/fetch-portfolio', () => ({
@@ -56,6 +57,7 @@ vi.mock('@/lib/chaintable', async (importOriginal) => {
     getOnchainTokenHistoryPrice: mocks.getOnchainTokenHistoryPrice,
     getCexPairRates: mocks.getCexPairRates,
     getCexDailyKlines: mocks.getCexDailyKlines,
+    getCexHourlyKlines: mocks.getCexHourlyKlines,
   };
 });
 
@@ -75,7 +77,10 @@ import {
 } from './tools/server';
 import { formatHumanAmount } from './tools/server/recent-transfers';
 import { sanitizeUntrustedLabel } from './tools/server/shared';
-import { clearTokenDetailCacheForTesting } from './tools/server/token-price';
+import {
+  clearTokenDetailCacheForTesting,
+  findRolling24hReferencePrice,
+} from './tools/server/token-price';
 import type { WebSearchProvider } from './web-search-provider';
 
 const ADDR_A = '0x00000000000000000000000000000000000000aa';
@@ -239,6 +244,7 @@ beforeEach(() => {
     { openTimeAt: '2026-12-31T00:00:00Z', open: 50000, high: 51200, low: 49800, close: 50827.3, volume: 15000, cexId: 'binance' },
     { openTimeAt: '2026-12-30T00:00:00Z', open: 49200, high: 50300, low: 48900, close: 50000, volume: 14200, cexId: 'binance' },
   ]);
+  mocks.getCexHourlyKlines.mockResolvedValue([]);
 });
 
 describe('portfolio server tools (8 Dual-Output tools)', () => {
@@ -262,11 +268,12 @@ describe('portfolio server tools (8 Dual-Output tools)', () => {
       data: { cardType: 'wallet-summary' },
     });
 
-    // 2. inspect_holdings (chain + minUsd + kind)
+    // 2. inspect_holdings (chain + minUsd + kind + asOf)
     const holdings = (await tools.inspect_holdings.execute!(
       { chain: 'base', minUsd: 500, kind: 'tokens', merge: true, limit: 10 },
       execOpts,
-    )) as { tokens: Array<{ symbol: string; valueUsd: number }>; positions: unknown[]; failedChains: string[] };
+    )) as { asOf: string; tokens: Array<{ symbol: string; valueUsd: number }>; positions: unknown[]; failedChains: string[] };
+    expect(holdings.asOf).toBe('2026-01-01T00:00:00.000Z');
     expect(holdings.tokens).toHaveLength(1);
     expect(holdings.tokens[0].valueUsd).toBe(1000);
     expect(holdings.positions).toEqual([]);
@@ -276,13 +283,15 @@ describe('portfolio server tools (8 Dual-Output tools)', () => {
       data: { cardType: 'holdings-list' },
     });
 
-    // 3. analyze_defi_risks (including liquidationBufferPct and failedChains)
+    // 3. analyze_defi_risks (including asOf, liquidationBufferPct, failedChains, and chain-scoped debt isolation)
     const risks = (await tools.analyze_defi_risks.execute!({}, execOpts)) as {
+      asOf: string;
       criticalCount: number;
       totalDebtUsd: number;
       failedChains: string[];
       debtPositions: Array<{ liquidationBufferPct: number }>;
     };
+    expect(risks.asOf).toBe('2026-01-01T00:00:00.000Z');
     expect(risks.criticalCount).toBe(1);
     expect(risks.totalDebtUsd).toBe(400);
     expect(risks.failedChains).toEqual([]);
@@ -291,6 +300,14 @@ describe('portfolio server tools (8 Dual-Output tools)', () => {
       type: 'data-ui-card',
       data: { cardType: 'risk-alert' },
     });
+
+    // Chain-scoped risk check on Base (where debt is $0 while ETH has $400 debt) must report totalDebtUsd: 0
+    const baseRisks = (await tools.analyze_defi_risks.execute!({ chain: 'base' }, execOpts)) as {
+      totalDebtUsd: number;
+      debtPositions: unknown[];
+    };
+    expect(baseRisks.totalDebtUsd).toBe(0);
+    expect(baseRisks.debtPositions).toEqual([]);
 
     // 4. get_value_history (llmView omits raw points array; uiCard includes points for sparkline)
     const hist = (await tools.get_value_history.execute!({}, execOpts)) as Record<string, unknown>;
@@ -301,16 +318,18 @@ describe('portfolio server tools (8 Dual-Output tools)', () => {
       data: { cardType: 'value-trend', payload: expect.objectContaining({ points: expect.any(Array) }) },
     });
 
-    // 5. compare_wallets (computes sharedTokens + DeFi risk stats)
+    // 5. compare_wallets (computes sharedTokens + DeFi risk stats + per-side asOf)
     const cmp = (await tools.compare_wallets.execute!({}, execOpts)) as {
       sharedChains: string[];
       sharedTokens: Array<{ symbol: string; firstValueUsd: number; secondValueUsd: number }>;
-      first: { positionCount: number; criticalCount: number; debtRatioPct: number };
-      second: { positionCount: number; criticalCount: number; debtRatioPct: number };
+      first: { asOf: string; positionCount: number; criticalCount: number; debtRatioPct: number };
+      second: { asOf: string; positionCount: number; criticalCount: number; debtRatioPct: number };
       verdict: { value: number };
     };
     expect(cmp.sharedChains).toEqual(['eth']);
     expect(cmp.sharedTokens[0]).toMatchObject({ symbol: 'USDC' });
+    expect(cmp.first.asOf).toBe('2026-01-01T00:00:00.000Z');
+    expect(cmp.second.asOf).toBe('2026-01-01T00:00:00.000Z');
     expect(cmp.first.positionCount).toBe(1);
     expect(cmp.first.criticalCount).toBe(1);
     expect(cmp.second.positionCount).toBe(0);
@@ -384,8 +403,9 @@ describe('portfolio server tools (8 Dual-Output tools)', () => {
     const uniPrice = (await tools.get_token_price.execute!(
       { query: '0x1f9840a85d5af5bf1d1762f925bdaddc4201f984', chain: 'eth' },
       execOpts,
-    )) as { symbol: string; priceUsd: number };
+    )) as { symbol: string; chainName: string; priceUsd: number };
     expect(uniPrice.symbol).toBe('UNI');
+    expect(uniPrice.chainName).toBe('Ethereum');
     expect(uniPrice.priceUsd).toBe(4.92);
     expect(emitted.filter((e) => e.type === 'data-ui-card').at(-1)).toMatchObject({
       type: 'data-ui-card',
@@ -986,5 +1006,64 @@ describe('web_search server tool (10th Dual-Output tool)', () => {
     expect(emptyRes.count).toBe(0);
     expect(emptyRes.error).toContain('No reliable web sources');
     expect(emittedEmpty.filter((p) => p.type === 'data-ui-card')).toHaveLength(0);
+  });
+});
+
+describe('get_token_price reliability & rolling 24h CEX accuracy', () => {
+  it('never caches transient getOnchainTokenDetail failures and resolves canonical L2 chain names', async () => {
+    const emitted: AgentDataPart[] = [];
+    const pageCtx: PortfolioPageContext = {
+      pageType: 'wallet',
+      wallet: { address: ADDR_A },
+      view: { chain: 'base', hidden: [], card: 'vivid', story: false },
+    };
+    const tools = compileTools(portfolioServerTools, { context: makeCtx(emitted, pageCtx) });
+    const execOpts = { toolCallId: 'tp-retry', messages: [], context: {} };
+
+    // First ETH call on Base suffers a transient detail lookup failure -> must NOT poison the cache
+    mocks.getOnchainTokenDetail.mockRejectedValueOnce(new Error('upstream 502'));
+    const first = (await tools.get_token_price.execute!({ query: 'ETH' }, execOpts)) as {
+      chainName: string;
+      priceUsd: number;
+    };
+    expect(first.chainName).toBe('Base');
+    expect(first.priceUsd).toBe(1628.98);
+    expect(emitted.filter((e) => e.type === 'data-ui-card').at(-1)).toMatchObject({
+      data: { cardType: 'token-price', payload: { chainName: 'Base', logoUrl: null } },
+    });
+
+    // Second call retries getOnchainTokenDetail and recovers logoUrl immediately
+    const second = (await tools.get_token_price.execute!({ query: 'ETH' }, execOpts)) as {
+      chainName: string;
+    };
+    expect(second.chainName).toBe('Base');
+    expect(emitted.filter((e) => e.type === 'data-ui-card').at(-1)).toMatchObject({
+      data: {
+        cardType: 'token-price',
+        payload: { chainName: 'Base', logoUrl: 'https://static.chaintable.com/eth.png' },
+      },
+    });
+  });
+
+  it('uses rolling 1h klines at 00:05 UTC midnight and never reports a 5-minute UTC-day delta as 24h change', () => {
+    const midnightPlus5m = Date.parse('2027-01-01T00:05:00Z');
+    const dailyOnly = [
+      { openTimeAt: '2027-01-01T00:00:00Z', open: 50_900, high: 51_000, low: 50_800, close: 50_950, volume: 100, cexId: 'binance' },
+      { openTimeAt: '2026-12-31T00:00:00Z', open: 48_000, high: 51_200, low: 47_900, close: 50_900, volume: 15_000, cexId: 'binance' },
+    ];
+    const hourly = [
+      { openTimeAt: '2027-01-01T00:00:00Z', open: 50_900, high: 51_000, low: 50_850, close: 50_950, volume: 100, cexId: 'binance' },
+      { openTimeAt: '2026-12-31T00:00:00Z', open: 48_123, high: 48_500, low: 48_000, close: 48_400, volume: 1_000, cexId: 'binance' },
+    ];
+
+    // Prefers hourly 24h-ago open (48_123), NOT yesterday's daily close (50_900 from 5 minutes ago)
+    expect(findRolling24hReferencePrice(hourly, dailyOnly, midnightPlus5m)).toBe(48_123);
+
+    // Without hourly candles at 00:05 UTC, selects yesterday's open (24h 05m ago = 48_000), NOT close (5m ago = 50_900)
+    expect(findRolling24hReferencePrice([], dailyOnly, midnightPlus5m)).toBe(48_000);
+
+    // At 12:00 UTC with only daily candles (closest boundary is 12h away > 6h tolerance), returns null rather than a 12h delta
+    const noonUtc = Date.parse('2027-01-01T12:00:00Z');
+    expect(findRolling24hReferencePrice([], dailyOnly, noonUtc)).toBeNull();
   });
 });
