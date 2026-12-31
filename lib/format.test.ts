@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chainsSummary, columnWidth, formatAmount, formatPhoneAmount, formatCompactMoney, formatMoney, formatPhoneMoney, formatRankMoney, formatShare, formatPrice, formatStamp, priceLabel, priceParts, shortAddress, walletLabel } from './format';
+import { chainsSummary, columnWidth, formatAmount, formatPhoneAmount, formatCompactMoney, formatMoney, formatPhoneMoney, formatRankMoney, formatShare, formatPrice, formatStamp, priceLabel, priceParts, shortAddress, smallAmountParts, walletLabel } from './format';
 
 describe('format', () => {
   it('formats money in whole dollars, cents under $1', () => {
@@ -68,31 +68,92 @@ describe('walletLabel', () => {
 });
 
 describe('formatPrice', () => {
-  it('shows cents from $1 and four significant digits below', () => {
+  it('shows cents from $1 and four significant digits below without scientific notation', () => {
     expect(formatPrice(2230.454)).toBe('$2,230.45');
     expect(formatPrice(103421.18)).toBe('$103,421.18');
     expect(formatPrice(1)).toBe('$1.00');
     expect(formatPrice(0.42134)).toBe('$0.4213');
     expect(formatPrice(0.0000319187)).toBe('$0.00003192');
+    expect(formatPrice(4.521e-7)).toBe('$0.0000004521');
+    expect(formatPrice(7.777777777e-8)).toBe('$0.00000007778');
+    expect(formatPrice(1.2e-10)).toBe('$0.00000000012');
+    expect(formatPrice(4.521e-7)).not.toMatch(/e-/i);
+    expect(formatPrice(1.2e-10)).not.toMatch(/e-/i);
   });
 });
 
 describe('priceParts', () => {
-  it('counts four or more leading zeros for a subscript, keeping four significant digits', () => {
+  it('counts four or more leading zeros for a subscript, keeping four significant digits down to arbitrary tiny values', () => {
     expect(priceParts(0.00003188)).toEqual({ lead: '$0.0', zeros: 4, digits: '3188' });
     expect(priceParts(0.000002492)).toEqual({ lead: '$0.0', zeros: 5, digits: '2492' });
+    expect(priceParts(4.521e-7)).toEqual({ lead: '$0.0', zeros: 6, digits: '4521' });
+    expect(priceParts(7.777777777e-8)).toEqual({ lead: '$0.0', zeros: 7, digits: '7778' });
+    expect(priceParts(1.2e-10)).toEqual({ lead: '$0.0', zeros: 9, digits: '12' });
   });
 
   it('leaves ordinary prices whole', () => {
     expect(priceParts(0.0003188)).toBeNull();
+    expect(priceParts(0.0001)).toBeNull();
+    expect(priceParts(12.34)).toBeNull();
     expect(priceParts(2230.45)).toBeNull();
     expect(priceParts(0)).toBeNull();
+  });
+});
+
+describe('smallAmountParts', () => {
+  it('formats unitless amounts below 0.0001 with leading-zero counts and exact fixed strings (zero e- notation)', () => {
+    expect(smallAmountParts(0.00003188)).toEqual({
+      lead: '0.0',
+      zeros: 4,
+      tail: '3188',
+      full: '0.00003188',
+    });
+    expect(smallAmountParts(0.000002492)).toEqual({
+      lead: '0.0',
+      zeros: 5,
+      tail: '2492',
+      full: '0.000002492',
+    });
+    expect(smallAmountParts(4.521e-7)).toEqual({
+      lead: '0.0',
+      zeros: 6,
+      tail: '4521',
+      full: '0.0000004521',
+    });
+    expect(smallAmountParts(7.777777777e-8)).toEqual({
+      lead: '0.0',
+      zeros: 7,
+      tail: '7778',
+      full: '0.00000007778',
+    });
+    expect(smallAmountParts(-7.777777777e-8)).toEqual({
+      lead: '-0.0',
+      zeros: 7,
+      tail: '7778',
+      full: '-0.00000007778',
+    });
+    expect(smallAmountParts(1.2e-10)).toEqual({
+      lead: '0.0',
+      zeros: 9,
+      tail: '12',
+      full: '0.00000000012',
+    });
+    for (const v of [0.00003188, 0.000002492, 4.521e-7, 7.777777777e-8, 1.2e-10]) {
+      expect(smallAmountParts(v)?.full).not.toMatch(/e-/i);
+    }
+  });
+
+  it('returns null for zero and normal amounts >= 0.0001', () => {
+    expect(smallAmountParts(0.0001)).toBeNull();
+    expect(smallAmountParts(12.34)).toBeNull();
+    expect(smallAmountParts(0)).toBeNull();
   });
 });
 
 describe('priceLabel', () => {
   it('measures the text as displayed, with the zero count in place of the zeros', () => {
     expect(priceLabel(0.00003188)).toBe('$0.043188');
+    expect(priceLabel(4.521e-7)).toBe('$0.064521');
     expect(priceLabel(2230.45)).toBe('$2,230.45');
   });
 });

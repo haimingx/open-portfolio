@@ -153,6 +153,55 @@ export function healthLevel(health: number): 'critical' | 'low' | null {
   return health < HEALTH_LOW ? 'low' : null;
 }
 
+export interface PortfolioRiskSummary {
+  largestHolding: { name: string; value: number; share: number } | null;
+  largestChain: { id: string; name: string; value: number; share: number } | null;
+  totalDebt: number;
+  borrowedPositions: Position[];
+  lowestHealthPosition: Position | null;
+  criticalPositions: Position[];
+  lowHealthPositions: Position[];
+}
+
+// Pure risk aggregation shared by /intro.md and the DeFi risk analysis agent tool.
+export function analyzePortfolioRisks(
+  portfolio: Portfolio,
+  groupedTokens: TokenGroup[] = groupTokens(portfolio.tokens, true),
+): PortfolioRiskSummary {
+  const chainName = (id: string) => portfolio.chains.find((c) => c.id === id)?.name ?? id;
+  const holdings = [
+    ...groupedTokens.map((g) => ({ name: g.symbol, value: g.value })),
+    ...portfolio.positions.map((p) => ({ name: `${p.protocol} position on ${chainName(p.chain)}`, value: p.net })),
+  ];
+  const topHolding = holdings.length
+    ? holdings.reduce((a, b) => (b.value > a.value ? b : a))
+    : null;
+  const topChain = portfolio.chains.length
+    ? portfolio.chains.reduce((a, b) => (b.value > a.value ? b : a))
+    : null;
+  const borrowedPositions = portfolio.positions
+    .filter((p) => p.debt > 0)
+    .sort((a, b) => (a.health ?? Infinity) - (b.health ?? Infinity) || b.debt - a.debt);
+  const withHealth = borrowedPositions.filter((p) => p.health !== null);
+  const lowestHealthPosition = withHealth[0] ?? null;
+  const criticalPositions = withHealth.filter((p) => healthLevel(p.health!) === 'critical');
+  const lowHealthPositions = withHealth.filter((p) => healthLevel(p.health!) === 'low');
+
+  return {
+    largestHolding: topHolding
+      ? { ...topHolding, share: share(topHolding.value, portfolio.total) }
+      : null,
+    largestChain: topChain
+      ? { id: topChain.id, name: topChain.name, value: topChain.value, share: topChain.share }
+      : null,
+    totalDebt: portfolio.debt,
+    borrowedPositions,
+    lowestHealthPosition,
+    criticalPositions,
+    lowHealthPositions,
+  };
+}
+
 // Every chain fits; a chain's assets can run into the hundreds, and each logo is one more image to fetch for the card.
 const CARD_PILE = 15;
 

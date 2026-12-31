@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { isAddress, normalizeAddress } from './address';
-import { FAMOUS_WALLETS, pickFamousWallet, pickWhale } from './famous-wallets';
+import {
+  COMPARE_PEERS,
+  FAMOUS_WALLETS,
+  WHALES,
+  getComparePeersExcluding,
+  pickFamousWallet,
+  pickWhale,
+} from './famous-wallets';
 
 describe('famous wallets', () => {
   it('lists ten distinct, normalized addresses', () => {
@@ -30,5 +37,28 @@ describe('pickWhale', () => {
 
   it('ignores wallets with no name', () => {
     expect(pickWhale([null], 0)).toBe('nick.eth');
+  });
+});
+
+describe('COMPARE_PEERS & getComparePeersExcluding', () => {
+  it('combines vitalik.eth and WHALES into COMPARE_PEERS', () => {
+    expect(COMPARE_PEERS[0]).toBe('vitalik.eth');
+    expect(COMPARE_PEERS).toHaveLength(1 + WHALES.length);
+  });
+
+  it('excludes the active wallet by ENS name (case-insensitive) or known address', () => {
+    const byEns = getComparePeersExcluding({ ensName: 'Vitalik.ETH' });
+    expect(byEns).not.toContain('vitalik.eth');
+    expect(byEns).toHaveLength(COMPARE_PEERS.length - 1);
+
+    const byAddr = getComparePeersExcluding({
+      address: FAMOUS_WALLETS[0].address.toUpperCase(),
+      ensName: null,
+    });
+    expect(byAddr).not.toContain('vitalik.eth');
+
+    const byWhale = getComparePeersExcluding({ ensName: 'nick.eth' });
+    expect(byWhale).not.toContain('nick.eth');
+    expect(byWhale).toContain('vitalik.eth');
   });
 });

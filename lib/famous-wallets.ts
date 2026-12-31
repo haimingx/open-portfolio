@@ -15,7 +15,29 @@ export const FAMOUS_WALLETS = [
 export const pickFamousWallet = (random: number) => FAMOUS_WALLETS[Math.floor(random * FAMOUS_WALLETS.length)];
 
 // Well-known people's wallets with real holdings across chains, none led by a token that no longer trades, so a first comparison holds up.
-const WHALES = ['nick.eth', 'hayden.eth', 'stani.eth', 'ameen.eth', 'banteg.eth', 'griff.eth', 'jesse.base.eth'];
+export const WHALES = ['nick.eth', 'hayden.eth', 'stani.eth', 'ameen.eth', 'banteg.eth', 'griff.eth', 'jesse.base.eth'] as const;
+
+// Shared curated ENS peer pool for Assistant comparison prompts (vitalik.eth + WHALES).
+export const COMPARE_PEERS = ['vitalik.eth', ...WHALES] as const;
+
+const KNOWN_PEER_ADDRESSES: Record<string, string> = {
+  'vitalik.eth': FAMOUS_WALLETS[0].address.toLowerCase(),
+};
+
+export function getComparePeersExcluding(wallet?: {
+  address?: string;
+  ensName?: string | null;
+}): string[] {
+  const activeEns = wallet?.ensName?.trim().toLowerCase() ?? '';
+  const activeAddr = wallet?.address?.trim().toLowerCase() ?? '';
+  const filtered = COMPARE_PEERS.filter((peer) => {
+    const lowerPeer = peer.toLowerCase();
+    if (activeEns && lowerPeer === activeEns) return false;
+    if (activeAddr && KNOWN_PEER_ADDRESSES[lowerPeer] === activeAddr) return false;
+    return true;
+  });
+  return filtered.length > 0 ? filtered : [...COMPARE_PEERS];
+}
 
 export function pickWhale(onPage: (string | null)[], random: number): string {
   const choices = WHALES.filter((name) => !onPage.includes(name));

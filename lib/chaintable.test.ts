@@ -2,7 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-import { ChaintableError, leafage, rowGet, rowGetAll, rowQuery } from './chaintable';
+import {
+  ChaintableError,
+  getCexDailyKlines,
+  getCexPairRates,
+  getOnchainTokenDetail,
+  getOnchainTokenHistoryPrice,
+  getOnchainTokenPrices,
+  getRecentTokenTransfers,
+  leafage,
+  rowGet,
+  rowGetAll,
+  rowQuery,
+} from './chaintable';
 
 type Reply = { status?: number; body: unknown; headers?: Record<string, string> };
 const ok = (data: unknown): Reply => ({ body: { code: 0, message: 'ok', data } });
@@ -140,5 +152,86 @@ describe('chaintable client', () => {
   it('throws when JSON-RPC returns an error', async () => {
     replies(ok({ jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'execution reverted' } }));
     await expect(leafage(1, 'eth_call', [])).rejects.toBeInstanceOf(ChaintableError);
+  });
+
+  it('reads on-chain token prices, detail, and historical price with strict input guards', async () => {
+    const ethId = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+    replies(
+      ok({ rows: [{ id: ethId, value: 1628.98, time_at: '2026-12-31T09:22:00Z' }] }),
+      ok({ success: true, error: null, result: { chain_id: 'eth', id: ethId, symbol: 'ETH', name: 'ETH', decimals: 18, price: 1630.63, logo_url: 'https://static.chaintable.com/eth.png' } }),
+      ok({ success: true, error: null, result: { price: 1570.55 } }),
+    );
+
+    const prices = await getOnchainTokenPrices('eth', [ethId]);
+    expect(prices.get(ethId)).toEqual({ id: ethId, priceUsd: 1628.98, timeAt: '2026-12-31T09:22:00Z' });
+
+    const detail = await getOnchainTokenDetail('eth', ethId);
+    expect(detail?.symbol).toBe('ETH');
+    expect(detail?.priceUsd).toBe(1630.63);
+
+    const hist = await getOnchainTokenHistoryPrice('eth', ethId, 1798622520);
+    expect(hist.priceUsd).toBe(1570.55);
+
+    await expect(getOnchainTokenPrices('eth; DROP TABLE', [ethId])).rejects.toThrow('Invalid chain id');
+    await expect(getOnchainTokenDetail('eth', 'not-an-address')).rejects.toThrow('Invalid token address');
+    await expect(getOnchainTokenHistoryPrice('eth', ethId, -5)).rejects.toThrow('Invalid timestamp');
+  });
+
+  it('reads CEX pair median rates and daily klines with fallback and symbol validation', async () => {
+    replies(
+      ok({
+        rows: [
+          { cex_id: 'okx', rate: 50827.3, updated_at: '2026-12-31T09:23:03Z' },
+          { cex_id: 'coinbase', rate: 50796.71, updated_at: '2026-12-31T09:22:20Z' },
+          { cex_id: 'bybit', rate: 50833.1, updated_at: '2026-12-31T09:23:04Z' },
+        ],
+      }),
+      // First query (binance) empty -> falls back to all exchanges
+      ok({ rows: [] }),
+      ok({
+        rows: [
+          { cex_id: 'okx', open_time_at: '2026-12-31T00:00:00Z', open: 50000, high: 51000, low: 49800, close: 50827, volume: 12000 },
+          { cex_id: 'okx', open_time_at: '2026-12-30T00:00:00Z', open: 49500, high: 50200, low: 49000, close: 50000, volume: 11000 },
+        ],
+      }),
+    );
+
+    const rates = await getCexPairRates('btc');
+    expect(rates.baseSymbol).toBe('BTC');
+    expect(rates.medianRate).toBe(50827.3);
+    expect(rates.rates).toHaveLength(3);
+
+    const klines = await getCexDailyKlines('btc', 7);
+    expect(klines).toHaveLength(2);
+    expect(klines[0].close).toBe(50827);
+
+    await expect(getCexPairRates("BTC' OR 1=1")).rejects.toThrow('Invalid token symbol');
+    await expect(getCexDailyKlines('ETH; DROP TABLE')).rejects.toThrow('Invalid token symbol');
+  });
+
+  it('prefers real 66-char tx_id over internal 32-char id in getRecentTokenTransfers', async () => {
+    const addr = '0xd8da6bf26964af9d7eed9e03e53415d37aa96045';
+    const realTxId = '0x71d50c1234567890abcdef1234567890abcdef1234567890abcdef12345ed31b';
+    replies(
+      ok({
+        rows: [
+          {
+            id: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+            tx_id: realTxId,
+            block_timestamp: '2026-12-31 10:00:00+00:00',
+            from_addr: addr,
+            to_addr: '0x00000000000000000000000000000000000000bb',
+            token_id: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+            symbol: 'USDC',
+            amount: '500',
+          },
+        ],
+      }),
+      ok({ rows: [] }),
+    );
+
+    const res = await getRecentTokenTransfers({ chain: 'eth', address: addr, limit: 24 });
+    expect(res.transfers).toHaveLength(1);
+    expect(res.transfers[0].txHash).toBe(realTxId);
   });
 });
