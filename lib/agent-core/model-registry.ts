@@ -52,20 +52,101 @@ function extractSseEventData(block: string): string | null {
   return dataLines.length > 0 ? dataLines.join('\n').trim() : null;
 }
 
+export interface ResilientSseFetchOptions {
+  /** Optional total upstream request timeout in milliseconds (headers + SSE body). */
+  requestTimeoutMs?: number;
+}
+
+interface RequestTimeoutScope {
+  signal: AbortSignal;
+  cleanup: () => void;
+}
+
+function createRequestTimeoutScope(
+  callerSignal: AbortSignal | null | undefined,
+  timeoutMs: number,
+): RequestTimeoutScope {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const cleanup = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+  };
+
+  function onCallerAbort() {
+    cleanup();
+    controller.abort(
+      callerSignal?.reason ?? new DOMException('The operation was aborted.', 'AbortError'),
+    );
+  }
+
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      onCallerAbort();
+      return { signal: controller.signal, cleanup };
+    }
+    callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+
+  timer = setTimeout(() => {
+    timer = undefined;
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+    controller.abort(
+      new DOMException(`The upstream request timed out after ${timeoutMs}ms.`, 'TimeoutError'),
+    );
+  }, timeoutMs);
+
+  return { signal: controller.signal, cleanup };
+}
+
 /**
- * Wraps an HTTP fetch implementation to sanitize OpenAI-compatible SSE streams where an
- * upstream router emits a spurious `error` / `finish_reason: "error"` frame *after* a
- * clean terminal `finish_reason` (`stop`, `tool_calls`, `length`, `content_filter`).
+ * Wraps an HTTP fetch implementation to:
+ * 1. Enforce an optional leak-free upstream request timeout composed with caller abort signals.
+ * 2. Sanitize OpenAI-compatible SSE streams where an upstream router emits a spurious `error` /
+ *    `finish_reason: "error"` frame *after* a clean terminal `finish_reason`.
  * Genuine pre-finish errors always pass through untouched.
  */
-export function createResilientSseFetch(baseFetch?: typeof fetch): typeof fetch {
+export function createResilientSseFetch(
+  baseFetch?: typeof fetch,
+  options?: ResilientSseFetchOptions,
+): typeof fetch {
+  const rawTimeout = options?.requestTimeoutMs;
+  const timeoutMs =
+    typeof rawTimeout === 'number' && Number.isFinite(rawTimeout) && rawTimeout > 0
+      ? Math.floor(rawTimeout)
+      : undefined;
+
   return async (input, init) => {
     const fetcher = baseFetch ?? globalThis.fetch;
-    const response = await fetcher(input, init);
-    if (!response.ok || !response.body) return response;
+    const callerSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    const timeoutScope =
+      timeoutMs !== undefined ? createRequestTimeoutScope(callerSignal, timeoutMs) : null;
+
+    let response: Response;
+    try {
+      response = await fetcher(
+        input,
+        timeoutScope ? { ...init, signal: timeoutScope.signal } : init,
+      );
+    } catch (error) {
+      timeoutScope?.cleanup();
+      throw error;
+    }
+
+    if (!response.ok || !response.body) {
+      timeoutScope?.cleanup();
+      return response;
+    }
 
     const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
-    if (!contentType.includes('text/event-stream')) return response;
+    if (!contentType.includes('text/event-stream')) {
+      timeoutScope?.cleanup();
+      return response;
+    }
 
     const decoder = new TextDecoder('utf-8');
     const encoder = new TextEncoder();
@@ -102,30 +183,54 @@ export function createResilientSseFetch(baseFetch?: typeof fetch): typeof fetch 
       return false;
     };
 
-    const sanitizedBody = response.body.pipeThrough(
-      new TransformStream<Uint8Array, Uint8Array>({
-        transform(chunk, controller) {
-          buffer += decoder.decode(chunk, { stream: true });
-          while (true) {
-            const match = SSE_EVENT_SPLIT_RE.exec(buffer);
-            if (!match) break;
-            const block = buffer.slice(0, match.index);
-            const delimiter = match[0];
-            buffer = buffer.slice(match.index + delimiter.length);
-            if (!shouldDropEventBlock(block)) {
-              controller.enqueue(encoder.encode(block + delimiter));
+    const transform = new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        buffer += decoder.decode(chunk, { stream: true });
+        while (true) {
+          const match = SSE_EVENT_SPLIT_RE.exec(buffer);
+          if (!match) break;
+          const block = buffer.slice(0, match.index);
+          const delimiter = match[0];
+          buffer = buffer.slice(match.index + delimiter.length);
+          if (!shouldDropEventBlock(block)) {
+            controller.enqueue(encoder.encode(block + delimiter));
+          }
+        }
+      },
+      flush(controller) {
+        buffer += decoder.decode();
+        if (buffer.length > 0 && !shouldDropEventBlock(buffer)) {
+          controller.enqueue(encoder.encode(buffer));
+        }
+        buffer = '';
+      },
+    });
+
+    const piped = response.body.pipeThrough(transform);
+    let sanitizedBody: ReadableStream<Uint8Array> = piped;
+    if (timeoutScope) {
+      const reader = piped.getReader();
+      sanitizedBody = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          try {
+            const { done, value } = await reader.read();
+            if (done) {
+              timeoutScope.cleanup();
+              controller.close();
+              return;
             }
+            controller.enqueue(value);
+          } catch (error) {
+            timeoutScope.cleanup();
+            controller.error(error);
           }
         },
-        flush(controller) {
-          buffer += decoder.decode();
-          if (buffer.length > 0 && !shouldDropEventBlock(buffer)) {
-            controller.enqueue(encoder.encode(buffer));
-          }
-          buffer = '';
+        async cancel(reason) {
+          timeoutScope.cleanup();
+          await reader.cancel(reason).catch(() => {});
         },
-      }),
-    );
+      });
+    }
 
     const headers = new Headers(response.headers);
     headers.delete('content-length');
@@ -252,6 +357,7 @@ export function createModelRegistry(input: ModelRegistryInput): ModelRegistry {
 export interface ModelRegistryEnvOptions {
   providerName?: string;
   fetch?: typeof fetch;
+  requestTimeoutMs?: number;
   extraModels?: ModelSpec[];
 }
 
@@ -270,7 +376,9 @@ export function createModelRegistryFromEnv(
     name: providerName,
     baseURL,
     apiKey,
-    fetch: createResilientSseFetch(options?.fetch),
+    fetch: createResilientSseFetch(options?.fetch, {
+      requestTimeoutMs: options?.requestTimeoutMs,
+    }),
   });
 
   const byId = new Map<string, ModelSpec>();
