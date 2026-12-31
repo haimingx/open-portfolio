@@ -9,6 +9,7 @@ import { WalletView } from '@/components/wallet-view';
 import { ChaintableError } from '@/lib/chaintable';
 import { getPortfolio, walletsReadySoon } from '@/lib/fetch-portfolio';
 import { formatMoney, shortAddress, walletLabel } from '@/lib/format';
+import { isPortfolioAgentEnabled } from '@/lib/portfolio-agent/agent';
 import { cardParam, parseView } from '@/lib/view-state';
 import { resolveWalletRoute, withRouteName } from '@/lib/wallet-route';
 
@@ -45,7 +46,11 @@ async function Wallet({ address, name }: { address: string; name: string | null 
   if (!portfolio) return <RateLimited />;
   return (
     <>
-      <WalletView portfolio={withRouteName(portfolio, name)} heat={<Suspense><WalletHeat address={address} /></Suspense>} />
+      <WalletView
+        portfolio={withRouteName(portfolio, name)}
+        heat={<Suspense><WalletHeat address={address} /></Suspense>}
+        agentEnabled={isPortfolioAgentEnabled()}
+      />
       {portfolio.total > 0 && <ViewBeacon address={address} />}
     </>
   );

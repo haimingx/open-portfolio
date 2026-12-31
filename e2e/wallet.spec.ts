@@ -487,7 +487,7 @@ test.describe('comparison', () => {
 
   test('is a menu like the others, closed by Escape, one open at a time', async ({ page }) => {
     const panel = await openCompare(page, '?chain=base');
-    await page.getByRole('button', { name: 'Ask AI' }).click();
+    await page.getByTestId('ask-ai-menu-trigger').click();
     await expect(panel).toHaveCount(0);
     await page.getByRole('button', { name: 'Compare with another wallet' }).click();
     await page.keyboard.press('Escape');
@@ -552,8 +552,8 @@ test.describe('content security policy', () => {
     const lead = page.locator('.lead');
     await lead.getByRole('button', { name: 'Story' }).click();
     await lead.getByRole('button', { name: 'Portfolio' }).click();
-    await page.getByRole('button', { name: 'Ask AI' }).click();
-    await page.getByRole('button', { name: 'Copy for any AI' }).click();
+    await page.getByTestId('ask-ai-menu-trigger').click();
+    await page.getByRole('menuitem', { name: /Copy Markdown/ }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeAttached();
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Share', exact: true }).click();
@@ -565,88 +565,38 @@ test.describe('content security policy', () => {
 });
 
 test.describe('Ask AI', () => {
-  const openMenu = async (page: Page, search = '') => {
+  const openDrawer = async (page: Page, search = '') => {
     await openWallet(page, search);
-    await page.getByRole('button', { name: 'Ask AI' }).click();
+    const drawer = page.getByTestId('agent-drawer');
+    if (!(await drawer.isVisible())) {
+      await page.getByRole('button', { name: 'Ask', exact: true }).click();
+    }
+    await expect(drawer).toBeVisible();
   };
 
-  test('links the wallet in each assistant, in a new tab', async ({ page }) => {
-    await openMenu(page);
-    for (const [name, origin] of [['Open in ChatGPT', 'https://chatgpt.com/'], ['Open in Claude', 'https://claude.ai/new']]) {
-      const link = page.getByRole('link', { name });
-      await expect(link).toHaveAttribute('href', new RegExp(`^${origin}.*${WALLET}%2Fintro\\.md`));
-      await expect(link).toHaveAttribute('target', '_blank');
-    }
-  });
-
-  test('copies the task and the whole wallet', async ({ page, context }) => {
+  test('copies the wallet Markdown from the Ask split menu', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    await openMenu(page);
-    await page.getByRole('button', { name: 'Copy for any AI' }).click();
+    await openWallet(page);
+    await page.getByTestId('ask-ai-menu-trigger').click();
+    await page.getByRole('menuitem', { name: /Copy Markdown/ }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeAttached();
     const text = await page.evaluate(() => navigator.clipboard.readText());
-    expect(text).toContain('Summarize');
     expect(text).toContain('## Portfolio');
   });
 
-  test('keeps its width while copying, after copying and when copying fails', async ({ page, context }) => {
-    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    let release = () => {};
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    let fail = false;
-    await page.route(`**/${WALLET}/intro.md`, async (route) => {
-      if (fail) return route.fulfill({ status: 500 });
-      await held;
-      await route.continue();
-    });
-    await openMenu(page);
-    const panel = page.getByRole('group', { name: 'Ask an AI assistant about this wallet' });
-    const copy = page.getByRole('button', { name: 'Copy for any AI' });
-    const width = (await panel.boundingBox())!.width;
-    await copy.click();
-    await expect(copy).toHaveAttribute('aria-busy', 'true');
-    expect((await panel.boundingBox())!.width).toBe(width);
-    release();
-    await expect(panel.getByRole('status').filter({ hasText: 'Copied' })).toBeAttached();
-    expect((await panel.boundingBox())!.width).toBe(width);
-    fail = true;
-    await copy.click();
-    await expect(panel.getByText('Couldn’t copy. Try again in a minute.')).toBeVisible();
-    expect((await panel.boundingBox())!.width).toBe(width);
-  });
-
   test('closes on Escape without clearing the chain filter', async ({ page }) => {
-    await openMenu(page, '?chain=base');
+    await openDrawer(page, '?chain=base');
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('link', { name: 'Open in ChatGPT' })).toHaveCount(0);
+    await expect(page.getByTestId('agent-drawer')).toBeHidden();
     await expect(page).toHaveURL(/chain=base/);
-    await expect(page.getByRole('button', { name: 'Ask AI' })).toBeFocused();
-  });
-
-  test('lines up its icons with the Sections checkboxes', async ({ page }) => {
-    const lead = async (group: string, mark: string) => {
-      const popover = page.getByRole('group', { name: group });
-      const [box, item] = [await popover.boundingBox(), await popover.locator(mark).first().boundingBox()];
-      return { x: item!.x - box!.x, width: item!.width };
-    };
-    await openMenu(page);
-    await expect(page.getByRole('group', { name: 'Ask an AI assistant about this wallet' }).locator('svg')).toHaveCount(3);
-    const icon = await lead('Ask an AI assistant about this wallet', 'svg');
-    await page.getByRole('button', { name: 'Sections' }).click();
-    expect(await lead('Sections shown on this page', 'input')).toEqual(icon);
-  });
-
-  test('shows one menu at a time', async ({ page }) => {
-    await openMenu(page);
-    await page.getByRole('button', { name: 'Sections' }).click();
-    await expect(page.getByRole('link', { name: 'Open in ChatGPT' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeFocused();
   });
 
   for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }]) {
     test(`fits at ${viewport.width}px`, async ({ page }) => {
       await page.setViewportSize(viewport);
-      await openMenu(page);
-      await expect(page.getByRole('link', { name: 'Open in Claude' })).toBeInViewport({ ratio: 1 });
+      await openDrawer(page);
+      await expect(page.getByTestId('agent-drawer')).toBeInViewport({ ratio: 1 });
       await expectNoHorizontalScroll(page);
     });
   }

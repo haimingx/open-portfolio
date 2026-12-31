@@ -20,10 +20,13 @@ export function pageStyleCss(card: CardStyle): string {
     `--top-bg:${d.bg}`, `--lead-bg:${top ? d.head : 'none'}`, `--stage-bg:${d.side ?? d.bg}`,
     `--others-bg:${sideBackground(card, d.restBg) ?? d.restBg}`, `--others-ink:${d.restInk}`, '--others-rule:transparent',
     `--others-name:${top ? d.restInk : d.ink}`, `--l7:${d.restBg}`, `--f7:${d.restInk}`, `--others-ring:${top ? d.restBg : d.bg}`];
+  const body = `{ ${vars.join(';')} }`;
   return `@media (prefers-color-scheme: light) {
-  :root { ${vars.join(';')} }
-  .layer[style*="--side-bg"] { background: var(--side-bg); }
-}`;
+  :root:not([data-theme="dark"]) ${body}
+  :root:not([data-theme="dark"]) .layer[style*="--side-bg"] { background: var(--side-bg); }
+}
+:root[data-theme="light"] ${body}
+:root[data-theme="light"] .layer[style*="--side-bg"] { background: var(--side-bg); }`;
 }
 
 const sideVars = (card: CardStyle, color: string): Record<string, string> => {

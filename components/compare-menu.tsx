@@ -13,7 +13,11 @@ export function CompareMenu({ wallet, name, card, open, onOpenChange, buttonRef 
   return (
     <div className="menu" ref={menu}>
       <button ref={buttonRef} className="text-btn" aria-haspopup="true" aria-expanded={open} aria-label="Compare with another wallet" title="Compare with another wallet" onClick={() => onOpenChange(!open)}>VS</button>
-      {open && <div className="popover compare-popover"><ComparePanel wallet={wallet} query={card === DEFAULT_CARD ? '' : `?card=${card}`} exclude={[name]} /></div>}
+      {open && (
+        <div className="popover compare-popover" data-testid="compare-popover">
+          <ComparePanel wallet={wallet} query={card === DEFAULT_CARD ? '' : `?card=${card}`} exclude={[name]} compact />
+        </div>
+      )}
     </div>
   );
 }
