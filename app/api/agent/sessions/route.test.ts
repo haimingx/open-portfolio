@@ -8,6 +8,10 @@ import {
   createAnonToken,
 } from '@/lib/agent-core';
 import { setSessionStoreForTesting } from '@/lib/agent-identity';
+import {
+  DEFAULT_SESSION_IP_LIMIT,
+  resetAgentRateLimitForTesting,
+} from '@/lib/agent-rate-limit';
 import { resetAuthCacheForTesting } from '@/lib/auth';
 import { resetDbCacheForTesting } from '@/lib/db';
 import { GET as getMe } from '@/app/api/agent/me/route';
@@ -26,6 +30,9 @@ beforeEach(() => {
   vi.stubEnv('AGENT_ANON_SECRET', TEST_SECRET);
   vi.stubEnv('DATABASE_URL', '');
   vi.stubEnv('BETTER_AUTH_SECRET', '');
+  vi.stubEnv('KV_REST_API_URL', '');
+  vi.stubEnv('UPSTASH_REDIS_REST_URL', '');
+  resetAgentRateLimitForTesting();
   store = new InMemorySessionStore();
   setSessionStoreForTesting(store);
 });
@@ -170,5 +177,66 @@ describe('agent session & identity API routes', () => {
     );
     expect(postRes.status).toBe(503);
     expect(await postRes.json()).toEqual({ error: 'Auth is not configured' });
+  });
+
+  it('maps session store outages to clean 503 JSON without leaking SQL details and enforces 429 session rate limit', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      vi.spyOn(store, 'listSessions').mockRejectedValueOnce(new Error('SELECT * FROM agent_sessions ECONNREFUSED'));
+      const listFail = await listSessions(
+        withAnonCookie('https://example.com/api/agent/sessions', 'anon-db-err', {
+          headers: { 'x-real-ip': '198.51.100.11' },
+        }),
+      );
+      expect(listFail.status).toBe(503);
+      expect(await listFail.json()).toEqual({
+        error: 'Session storage is temporarily unavailable.',
+      });
+
+      const params = { params: Promise.resolve({ id: 'sess-db-err' }) };
+      vi.spyOn(store, 'getSessionWithMessages').mockRejectedValueOnce(new Error('pg timeout'));
+      const getFail = await getSession(
+        withAnonCookie('https://example.com/api/agent/sessions/sess-db-err', 'anon-db-err', {
+          headers: { 'x-real-ip': '198.51.100.11' },
+        }),
+        params,
+      );
+      expect(getFail.status).toBe(503);
+      expect(await getFail.json()).toEqual({
+        error: 'Session storage is temporarily unavailable.',
+      });
+
+      vi.spyOn(store, 'deleteSession').mockRejectedValueOnce(new Error('pg timeout'));
+      const delFail = await deleteSession(
+        withAnonCookie('https://example.com/api/agent/sessions/sess-db-err', 'anon-db-err', {
+          method: 'DELETE',
+          headers: { 'x-real-ip': '198.51.100.11' },
+        }),
+        params,
+      );
+      expect(delFail.status).toBe(503);
+      expect(await delFail.json()).toEqual({
+        error: 'Session storage is temporarily unavailable.',
+      });
+
+      // Exhaust 60/min session IP limit on a fresh IP -> 61st returns 429 with Retry-After
+      for (let i = 0; i < DEFAULT_SESSION_IP_LIMIT; i += 1) {
+        const okRes = await listSessions(
+          new Request('https://example.com/api/agent/sessions', {
+            headers: { 'x-real-ip': '198.51.100.77' },
+          }),
+        );
+        expect(okRes.status).toBe(200);
+      }
+      const limited = await listSessions(
+        new Request('https://example.com/api/agent/sessions', {
+          headers: { 'x-real-ip': '198.51.100.77' },
+        }),
+      );
+      expect(limited.status).toBe(429);
+      expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });

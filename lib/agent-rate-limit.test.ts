@@ -6,8 +6,10 @@ import {
   DEFAULT_CHAT_ACTOR_LIMIT,
   DEFAULT_CHAT_IP_LIMIT,
   DEFAULT_RATE_WINDOW_MS,
+  DEFAULT_SESSION_IP_LIMIT,
   assertSameOrigin,
   checkAgentRateLimit,
+  checkSessionRateLimit,
   extractClientIp,
   resetAgentRateLimitForTesting,
 } from './agent-rate-limit';
@@ -111,7 +113,37 @@ describe('agent-rate-limit & origin guards', () => {
     ).toEqual({ allowed: true, retryAfterSec: 0 });
   });
 
-  it('extracts first hop IP from x-forwarded-for or x-real-ip', () => {
+  it('prioritizes edge-authoritative headers over spoofed x-forwarded-for and falls back cleanly', () => {
+    expect(
+      extractClientIp(
+        new Request('https://example.com/api/agent/chat', {
+          headers: {
+            'x-forwarded-for': '198.51.100.250',
+            'x-vercel-forwarded-for': '203.0.113.1, 10.0.0.1',
+          },
+        }),
+      ),
+    ).toBe('203.0.113.1');
+    expect(
+      extractClientIp(
+        new Request('https://example.com/api/agent/chat', {
+          headers: {
+            'x-forwarded-for': '198.51.100.250',
+            'cf-connecting-ip': '203.0.113.2',
+          },
+        }),
+      ),
+    ).toBe('203.0.113.2');
+    expect(
+      extractClientIp(
+        new Request('https://example.com/api/agent/chat', {
+          headers: {
+            'x-forwarded-for': '198.51.100.250',
+            'x-real-ip': '198.51.100.7',
+          },
+        }),
+      ),
+    ).toBe('198.51.100.7');
     expect(
       extractClientIp(
         new Request('https://example.com/api/agent/chat', {
@@ -119,13 +151,27 @@ describe('agent-rate-limit & origin guards', () => {
         }),
       ),
     ).toBe('203.0.113.9');
+  });
+
+  it('enforces session IP rate limit (60/min) independently from chat IP budget', async () => {
+    expect(DEFAULT_SESSION_IP_LIMIT).toBe(60);
+    const start = 1_700_000_000_000;
+
+    for (let i = 0; i < 60; i += 1) {
+      expect(await checkSessionRateLimit({ ip: '198.51.100.55', nowMs: start + i * 10 })).toEqual({
+        allowed: true,
+        retryAfterSec: 0,
+      });
+    }
+    const blocked = await checkSessionRateLimit({ ip: '198.51.100.55', nowMs: start + 1000 });
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.reason).toBe('ip');
+    expect(blocked.retryAfterSec).toBeGreaterThan(0);
+
+    // Chat limit for the same IP remains unaffected
     expect(
-      extractClientIp(
-        new Request('https://example.com/api/agent/chat', {
-          headers: { 'x-real-ip': '198.51.100.7' },
-        }),
-      ),
-    ).toBe('198.51.100.7');
+      await checkAgentRateLimit({ ip: '198.51.100.55', actorKey: 'a:fresh', nowMs: start + 1000 }),
+    ).toEqual({ allowed: true, retryAfterSec: 0 });
   });
 
   it('validates Origin header against request host and rejects cross-origin requests', () => {
