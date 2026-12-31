@@ -1,0 +1,212 @@
+import 'server-only';
+
+import { randomBytes, randomUUID } from 'node:crypto';
+import {
+  DEFAULT_ANON_COOKIE_NAME,
+  InMemorySessionStore,
+  createAnonToken,
+  createDrizzleSessionStore,
+  parseCookieHeader,
+  serializeAnonCookie,
+  verifyAnonToken,
+  type Actor,
+  type SessionStore,
+} from '@/lib/agent-core';
+import { getAuth, type AppAuth } from '@/lib/auth';
+import { getDb, resolveDatabaseUrl, schema } from '@/lib/db';
+
+export interface AuthenticatedUserInfo {
+  id: string;
+  name?: string | null;
+  email?: string | null;
+  image?: string | null;
+}
+
+export interface AuthSessionReader {
+  api: {
+    getSession(options: { headers: Headers }): Promise<{
+      user?: AuthenticatedUserInfo | null;
+    } | null>;
+  };
+}
+
+export interface ResolveActorOptions {
+  issueAnonIfMissing?: boolean;
+  sessionStore?: SessionStore;
+  auth?: AuthSessionReader | AppAuth | null;
+  env?: Record<string, string | undefined>;
+  nowMs?: number;
+}
+
+export interface ResolvedRequestActor {
+  actor: Actor | null;
+  user: AuthenticatedUserInfo | null;
+  setCookieHeaders: string[];
+  mergedAnonymousCount: number;
+}
+
+let fallbackMemoryStore: InMemorySessionStore | null = null;
+let cachedDbUrl: string | null = null;
+let cachedDrizzleStore: SessionStore | null = null;
+let testSessionStoreOverride: SessionStore | null = null;
+let ephemeralFallbackSecret: string | null = null;
+let warnedMissingProdSecret = false;
+
+function getEphemeralFallbackSecret(): string {
+  if (!ephemeralFallbackSecret) {
+    ephemeralFallbackSecret = randomBytes(32).toString('hex');
+  }
+  return ephemeralFallbackSecret;
+}
+
+export function resolveAnonSecret(env: Record<string, string | undefined> = process.env): string {
+  const configured = env.AGENT_ANON_SECRET?.trim() || env.BETTER_AUTH_SECRET?.trim();
+  if (configured) return configured;
+
+  if (env.NODE_ENV === 'production' && !warnedMissingProdSecret) {
+    warnedMissingProdSecret = true;
+    console.error(
+      'open-portfolio: AGENT_ANON_SECRET and BETTER_AUTH_SECRET are unset in production; using ephemeral process secret (anonymous sessions will reset across cold starts).',
+    );
+  }
+  return getEphemeralFallbackSecret();
+}
+
+export function getSessionStore(
+  env: Record<string, string | undefined> = process.env,
+): SessionStore {
+  if (testSessionStoreOverride) {
+    return testSessionStoreOverride;
+  }
+
+  const dbUrl = resolveDatabaseUrl(env);
+  const db = getDb(env);
+  if (db && dbUrl) {
+    if (cachedDrizzleStore && cachedDbUrl === dbUrl) {
+      return cachedDrizzleStore;
+    }
+    cachedDbUrl = dbUrl;
+    cachedDrizzleStore = createDrizzleSessionStore({
+      db,
+      tables: { sessions: schema.agentSessions, messages: schema.agentMessages },
+    });
+    return cachedDrizzleStore;
+  }
+
+  if (!fallbackMemoryStore) {
+    fallbackMemoryStore = new InMemorySessionStore();
+  }
+  return fallbackMemoryStore;
+}
+
+export function setSessionStoreForTesting(store: SessionStore | null): void {
+  testSessionStoreOverride = store;
+  fallbackMemoryStore = null;
+  cachedDbUrl = null;
+  cachedDrizzleStore = null;
+}
+
+export async function resolveRequestActor(
+  request: Request,
+  options: ResolveActorOptions = {},
+): Promise<ResolvedRequestActor> {
+  const env = options.env ?? process.env;
+  const nowMs = options.nowMs ?? Date.now();
+  const secret = resolveAnonSecret(env);
+  const store = options.sessionStore ?? getSessionStore(env);
+  const auth = options.auth !== undefined ? options.auth : getAuth(env);
+  const secureCookie = env.NODE_ENV === 'production';
+
+  const rawAnonCookie = parseCookieHeader(
+    request.headers.get('cookie'),
+    DEFAULT_ANON_COOKIE_NAME,
+  );
+  const verifiedAnon = verifyAnonToken(rawAnonCookie, secret, undefined, nowMs);
+
+  // 1. Prefer authenticated Better Auth session when configured.
+  if (auth) {
+    try {
+      const authSession = await auth.api.getSession({ headers: request.headers });
+      const user = authSession?.user;
+      if (user?.id) {
+        const setCookieHeaders: string[] = [];
+        let mergedAnonymousCount = 0;
+
+        // Fallback idempotent merge in case the OAuth callback hook did not run or failed.
+        if (verifiedAnon) {
+          const result = await store.mergeAnonymousOwner(verifiedAnon.anonId, user.id);
+          mergedAnonymousCount = result.mergedCount;
+          setCookieHeaders.push(
+            serializeAnonCookie('', {
+              maxAge: 0,
+              secure: secureCookie,
+            }),
+          );
+        }
+
+        return {
+          actor: {
+            kind: 'authenticated',
+            userId: user.id,
+            ...(verifiedAnon ? { anonId: verifiedAnon.anonId } : {}),
+          },
+          user: {
+            id: user.id,
+            name: user.name ?? null,
+            email: user.email ?? null,
+            image: user.image ?? null,
+          },
+          setCookieHeaders,
+          mergedAnonymousCount,
+        };
+      }
+    } catch (error) {
+      console.error('open-portfolio: reading auth session failed', error);
+    }
+  }
+
+  // 2. Reuse verified anonymous cookie when present.
+  if (verifiedAnon) {
+    return {
+      actor: { kind: 'anonymous', anonId: verifiedAnon.anonId },
+      user: null,
+      setCookieHeaders: [],
+      mergedAnonymousCount: 0,
+    };
+  }
+
+  // 3. Lazy issuance: only mint a new anonymous identity on write requests (e.g., first chat turn).
+  if (options.issueAnonIfMissing) {
+    const anonId = randomUUID();
+    const token = createAnonToken(anonId, secret, nowMs);
+    return {
+      actor: { kind: 'anonymous', anonId },
+      user: null,
+      setCookieHeaders: [serializeAnonCookie(token, { secure: secureCookie })],
+      mergedAnonymousCount: 0,
+    };
+  }
+
+  return {
+    actor: null,
+    user: null,
+    setCookieHeaders: [],
+    mergedAnonymousCount: 0,
+  };
+}
+
+export function applySetCookieHeaders(
+  response: Response,
+  setCookieHeaders: readonly string[],
+): Response {
+  if (setCookieHeaders.length === 0) return response;
+  const headers = new Headers(response.headers);
+  for (const cookie of setCookieHeaders) {
+    headers.append('Set-Cookie', cookie);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
