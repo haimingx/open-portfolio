@@ -5,6 +5,12 @@
   --agent-w: clamp(340px, 28vw, 460px);
 }
 
+@media (min-width: 768px) and (max-width: 1023px) {
+  :root {
+    --agent-w: clamp(300px, 34vw, 380px);
+  }
+}
+
 html.agent-overlay-open {
   overflow: hidden;
   overscroll-behavior: none;
@@ -20,9 +26,10 @@ html.agent-overlay-open {
   transition: none;
 }
 
-/* Desktop (>= 1024px): Linear/Cursor-style docked split-pane — ZERO occlusion of TopBar or table columns */
-@media (min-width: 1024px) {
+/* Docked split-pane (>= 768px): unified non-mobile Web/tablet layout with zero occlusion */
+@media (min-width: 768px) {
   .agent-host.agent-open {
+    container: agent-pane / inline-size;
     padding-right: var(--agent-w);
     --gutter: max(clamp(16px, 2vw, 28px), calc(50% - 560px));
   }
@@ -61,33 +68,349 @@ html.agent-overlay-open {
     justify-content: flex-end;
     gap: 0 12px;
   }
-}
 
-/* Prevent narrow docked panes (1024px..1279px) from crowding Other-chains logos into numeric columns */
-@media (min-width: 1024px) and (max-width: 1279px) {
-  .agent-host.agent-open .others .chain-pile .chain-logo:nth-child(n+8) {
-    display: none;
+  /* When the left host pane is narrower than 1168px (768..1567px default or wide drawer drag), stack section rails above full-width tables */
+  @container agent-pane (max-width: 1167px) {
+    .agent-host.agent-open .block {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 16px;
+    }
+
+    .agent-host.agent-open .rail {
+      position: static;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0 16px;
+    }
+
+    .agent-host.agent-open .rail .of {
+      display: none;
+    }
+
+    .agent-host.agent-open .vs-lead {
+      padding-top: 12px;
+    }
+
+    .agent-host.agent-open .vs-identity {
+      max-width: 100%;
+    }
+
+    .agent-host.agent-open .vs-stamp {
+      position: static;
+      grid-column: 1 / -1;
+      min-height: 32px;
+      font-size: 13px;
+    }
   }
-}
 
-/* Below 1568px, left pane when docked is narrower than 1168px, so stack section rail above full-width tables */
-@media (min-width: 1024px) and (max-width: 1567px) {
-  .agent-host.agent-open .block {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 16px;
+  /* Trim Other-chains logo pile before it crowds numeric columns */
+  @container agent-pane (max-width: 920px) {
+    .agent-host.agent-open .others .chain-pile .chain-logo:nth-child(n+8) {
+      display: none;
+    }
   }
 
-  .agent-host.agent-open .rail {
-    position: static;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0 16px;
+  /* Compact docked left pane (<= 760px: 768..1024px default & dragged-wide larger screens) */
+  @container agent-pane (max-width: 760px) {
+    .agent-host.agent-open .top {
+      gap: 0 10px;
+    }
+
+    .agent-host.agent-open .top .tools {
+      gap: 0 12px;
+      font-size: 15px;
+    }
+
+    .agent-host.agent-open .top .primary {
+      padding: 0 14px;
+    }
+
+    /* Fold brand wordmark to its crisp icon while scrolled/filtered context shares the bar */
+    .agent-host.agent-open .scrolled .top .mark.compact,
+    .agent-host.agent-open .has-filter .top .mark.compact {
+      min-width: 24px;
+    }
+
+    .agent-host.agent-open .scrolled .top .mark.compact .mark-text,
+    .agent-host.agent-open .has-filter .top .mark.compact .mark-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .agent-host.agent-open .top .context {
+      gap: 6px;
+      font-size: 14px;
+    }
+
+    .agent-host.agent-open .top .context .ens-name {
+      padding: 2px 6px;
+      font-size: 13px;
+    }
+
+    /* Collapse the empty .detail spacer in chain layers so names, $values, and % share align cleanly without truncation */
+    .agent-host.agent-open .layer .grid-row,
+    .agent-host.agent-open .others .grid-row {
+      grid-template-columns: minmax(0, 1fr) var(--col-value) var(--col-share);
+    }
+
+    .agent-host.agent-open .layer .grid-row .detail,
+    .agent-host.agent-open .others .grid-row .detail {
+      display: none;
+    }
+
+    .agent-host.agent-open .era .grid-row {
+      grid-template-columns: minmax(0, 1fr) var(--col-share);
+    }
+
+    .agent-host.agent-open .era .grid-row .value {
+      display: none;
+    }
+
+    .agent-host.agent-open .others .chain-pile .chain-logo:nth-child(n+6) {
+      display: none;
+    }
+
+    /* Scale hero typography proportionally with the left pane inline size */
+    .agent-host.agent-open .lead {
+      padding: 36px var(--gutter) 32px;
+      column-gap: 16px;
+    }
+
+    .agent-host.agent-open .lead > .lead-body {
+      column-gap: 16px;
+    }
+
+    .agent-host.agent-open .lead h1,
+    .agent-host.agent-open .lead .lead-heat {
+      font-size: clamp(44px, 10cqi, 72px);
+    }
+
+    .agent-host.agent-open .lead .note {
+      font-size: 16px;
+    }
+
+    /* Let Amount and Price size cleanly to actual content at 581..760px so long balances never collide, while Value and Share stay aligned with Layers */
+    .agent-host.agent-open .wallet-table {
+      font-size: 14px;
+      table-layout: auto;
+    }
+
+    .agent-host.agent-open .wallet-table th,
+    .agent-host.agent-open .wallet-table td {
+      padding-left: 12px;
+    }
+
+    .agent-host.agent-open .wallet-table th:nth-child(n+2),
+    .agent-host.agent-open .wallet-table td:nth-child(n+2) {
+      white-space: nowrap;
+    }
+
+    .agent-host.agent-open .wallet-table th:first-child,
+    .agent-host.agent-open .wallet-table td:first-child,
+    .agent-host.agent-open .wallet-table tr.position-detail td {
+      padding-left: var(--row-bleed);
+    }
+
+    .agent-host.agent-open .wallet-table col.c-detail,
+    .agent-host.agent-open .wallet-table col.c-price {
+      width: auto;
+    }
+
+    .agent-host.agent-open .wallet-table col.c-value {
+      width: var(--col-value);
+    }
+
+    .agent-host.agent-open .wallet-table col.c-share {
+      width: calc(var(--col-share) + var(--row-bleed));
+    }
+
+    .agent-host.agent-open .ledger-row {
+      grid-template-columns: minmax(0, 1fr) auto auto var(--col-value) calc(var(--col-share) - 16px);
+    }
+
+    .agent-host.agent-open .ledger-row > * + * {
+      padding-left: 12px;
+    }
+
+    .agent-host.agent-open .vs-lead {
+      gap: 0 16px;
+      padding: 12px var(--gutter) 32px;
+    }
+
+    .agent-host.agent-open .vs-figure {
+      font-size: clamp(28px, 7cqi, 64px);
+    }
+
+    .agent-host.agent-open .vs-facts {
+      gap: 6px;
+      font-size: clamp(13px, 2.4cqi, 17px);
+    }
+
+    .agent-host.agent-open .vs-layer {
+      gap: 8px;
+      padding: 0 14px 0 var(--page-gutter);
+      font-size: 14.5px;
+    }
+
+    .agent-host.agent-open .mirror .vs-layer {
+      padding: 0 var(--page-gutter) 0 14px;
+    }
+
+    .agent-host.agent-open .vs-rest .chain-pile .chain-logo:nth-child(n+5) {
+      display: none;
+    }
+
+    .agent-host.agent-open footer {
+      flex-wrap: wrap;
+      align-items: baseline;
+      height: auto;
+      gap: 6px 16px;
+      padding: 14px var(--gutter) 20px;
+    }
   }
 
-  .agent-host.agent-open .rail .of {
-    display: none;
+  /* Tight docked left pane (<= 580px: 768..899px default & max-width drag across >= 768px) */
+  @container agent-pane (max-width: 580px) {
+    /* Hide brand wordmark text (keeping the logo icon) so Sections, Ask, VS, ThemeToggle, and Share stay single-line */
+    .agent-host.agent-open .top .mark.compact {
+      min-width: 24px;
+    }
+
+    .agent-host.agent-open .top .mark.compact .mark-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .agent-host.agent-open .top .tools {
+      gap: 0 10px;
+      font-size: 14.5px;
+    }
+
+    .agent-host.agent-open .top .primary {
+      padding: 0 12px;
+    }
+
+    .agent-host.agent-open .top .theme-toggle {
+      width: 28px;
+      height: 28px;
+    }
+
+    .agent-host.agent-open .lead-top {
+      column-gap: 12px;
+    }
+
+    .agent-host.agent-open .lead-top .identity {
+      gap: 8px;
+    }
+
+    .agent-host.agent-open .lead-top .ens-name {
+      padding: 3px 8px;
+      font-size: 15px;
+    }
+
+    .agent-host.agent-open .lead-top .addr {
+      gap: 4px;
+      font-size: 14px;
+    }
+
+    .agent-host.agent-open .lead-top .card-content {
+      gap: 14px;
+      font-size: 15px;
+    }
+
+    .agent-host.agent-open .lead .note {
+      font-size: 15px;
+    }
+
+    .agent-host.agent-open .layer .grid-row,
+    .agent-host.agent-open .others .grid-row {
+      grid-template-columns: minmax(0, 1fr) minmax(88px, auto) 68px;
+    }
+
+    .agent-host.agent-open .layer .grid-row > :nth-child(n+2),
+    .agent-host.agent-open .others .grid-row > :nth-child(n+2) {
+      padding-left: 10px;
+    }
+
+    /* Collapse TokensTable to clean 3-column (Token, Value, Share) matching PositionsTable and Layers with zero overflow */
+    .agent-host.agent-open .wallet-table col.c-value {
+      width: 88px;
+    }
+
+    .agent-host.agent-open .wallet-table col.c-share {
+      width: calc(68px + var(--row-bleed));
+    }
+
+    .agent-host.agent-open section[aria-label="Tokens"] .wallet-table col.c-detail,
+    .agent-host.agent-open section[aria-label="Tokens"] .wallet-table col.c-price,
+    .agent-host.agent-open section[aria-label="Tokens"] .wallet-table thead th:nth-child(2),
+    .agent-host.agent-open section[aria-label="Tokens"] .wallet-table thead th:nth-child(3),
+    .agent-host.agent-open section[aria-label="Tokens"] .wallet-table tbody tr:not(.position-detail) td:nth-child(2),
+    .agent-host.agent-open section[aria-label="Tokens"] .wallet-table tbody tr:not(.position-detail) td:nth-child(3) {
+      display: none;
+    }
+
+    .agent-host.agent-open .ledger {
+      padding: 12px;
+    }
+
+    .agent-host.agent-open .ledger-row {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+    }
+
+    .agent-host.agent-open .ledger-row .hide-phone {
+      display: none;
+    }
+
+    .agent-host.agent-open .vs-identity,
+    .agent-host.agent-open .mirror .vs-identity {
+      flex-direction: column;
+      align-items: inherit;
+      gap: 0;
+    }
+
+    .agent-host.agent-open .vs-name-slot {
+      min-height: 28px;
+    }
+
+    .agent-host.agent-open .vs-layer .vs-chain-name {
+      display: none;
+    }
+
+    .agent-host.agent-open .vs-rest .chain-pile .chain-logo:nth-child(n+4) {
+      display: none;
+    }
+  }
+
+  /* Protect TopBar tools and popovers at the narrowest docked panes (768px default & max-drag <= 520px) */
+  @container agent-pane (max-width: 520px) {
+    .agent-host.agent-open .scrolled .top .context.summary {
+      display: none;
+    }
+
+    .agent-host.agent-open .has-filter .top .context.filter {
+      overflow-x: auto;
+    }
+
+    .agent-host.agent-open .has-filter .top .context.filter .wallet-id {
+      display: none;
+    }
+
+    .agent-host.agent-open .top .menu {
+      position: static;
+    }
+
+    .agent-host.agent-open .top .popover {
+      right: var(--gutter);
+    }
   }
 }
 
@@ -95,7 +418,7 @@ html.agent-overlay-open {
   display: none;
 }
 
-/* Full-height (100dvh) right-edge Assistant panel: docked seamless split on >= 1024px, floating overlay below */
+/* Full-height (100dvh) right-edge Assistant panel: docked seamless split on >= 768px, floating card on <= 767px */
 @keyframes agent-float-in {
   from {
     opacity: 0;
@@ -145,7 +468,7 @@ html.agent-overlay-open {
   animation: none;
 }
 
-/* Invisible left-edge drag handle on docked desktop (>= 1024px): zero chrome at rest, crisp 2px seam accent on hover/focus/drag */
+/* Invisible left-edge drag handle on docked split-pane (>= 768px): zero chrome at rest, crisp 2px seam accent on hover/focus/drag */
 .agent-resize-handle {
   position: absolute;
   top: 0;
@@ -178,8 +501,8 @@ html.agent-overlay-open {
   background: var(--ink);
 }
 
-/* Tablet (768px..1023px): automatic full-height floating overlay fallback with zero host squeeze */
-@media (max-width: 1023px) {
+/* Mobile (<= 767px): detached floating card with 8px margin and scroll-locked backdrop */
+@media (max-width: 767px) {
   .agent-resize-handle {
     display: none;
   }
@@ -188,23 +511,10 @@ html.agent-overlay-open {
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 55;
-    background: rgba(11, 20, 16, .22);
-    overscroll-behavior: none;
-    touch-action: none;
-  }
-
-  .agent-drawer {
-    width: min(400px, 100vw);
-    border-left: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
-    box-shadow: -14px 0 36px rgba(17, 17, 17, .14);
-  }
-}
-
-@media (max-width: 767px) {
-  .agent-backdrop {
     z-index: 65;
     background: rgba(11, 20, 16, .35);
+    overscroll-behavior: none;
+    touch-action: none;
   }
 
   .agent-drawer {
