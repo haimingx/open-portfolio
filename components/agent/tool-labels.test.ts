@@ -183,6 +183,165 @@ describe('agent tool labels and card deduplication', () => {
     expect(deduped[1].cardId).toBe('h3');
   });
 
+  it('distinguishes inspect_holdings kind (positions/tokens/all) and preserves chain/wallet filters across tool labels', () => {
+    const posOnly = formatToolStep({
+      id: 'ih-pos',
+      name: 'inspect_holdings',
+      state: 'output-available',
+      input: { kind: 'positions' },
+      output: { tokens: [], positions: [{ key: 'eth:0xpool1' }] },
+    });
+    expect(posOnly.runningLabel).toBe('Inspecting DeFi positions…');
+    expect(posOnly.triggerDoneLabel).toBe('Checked DeFi positions');
+    expect(posOnly.railTitle).toBe('DeFi positions');
+    expect(posOnly.railDetail).toBe('1 position');
+    expect(posOnly.doneLabel).toBe('DeFi positions');
+    expect(posOnly.shortLabel).toBe('DeFi positions');
+
+    const posChain = formatToolStep({
+      id: 'ih-pos-chain',
+      name: 'inspect_holdings',
+      state: 'output-available',
+      input: { kind: 'positions', chain: 'eth' },
+      output: { tokens: [], positions: [] },
+    });
+    expect(posChain.railTitle).toBe('Ethereum DeFi positions');
+    expect(posChain.triggerDoneLabel).toBe('Checked Ethereum DeFi positions');
+    expect(posChain.railDetail).toBe('0 positions');
+
+    const posSym = formatToolStep({
+      id: 'ih-pos-sym',
+      name: 'inspect_holdings',
+      state: 'output-available',
+      input: { kind: 'positions', symbol: 'Aave' },
+      output: { tokens: [], positions: [{ key: 'eth:0xpool1' }] },
+    });
+    expect(posSym.railTitle).toBe('AAVE positions');
+    expect(posSym.railDetail).toBe('1 position');
+
+    const tokensOnly = formatToolStep({
+      id: 'ih-tok',
+      name: 'inspect_holdings',
+      state: 'output-available',
+      input: { kind: 'tokens' },
+      output: { tokens: [{ key: 'USDC' }, { key: 'ETH' }], positions: [] },
+    });
+    expect(tokensOnly.railTitle).toBe('Token holdings');
+    expect(tokensOnly.triggerDoneLabel).toBe('Checked token holdings');
+    expect(tokensOnly.railDetail).toBe('2 tokens');
+
+    const tokensChain = formatToolStep({
+      id: 'ih-tok-chain',
+      name: 'inspect_holdings',
+      state: 'output-available',
+      input: { kind: 'tokens', chain: 'base' },
+      output: { tokens: [{ key: 'base:0xusdc' }], positions: [] },
+    });
+    expect(tokensChain.railTitle).toBe('Base tokens');
+    expect(tokensChain.railDetail).toBe('1 token');
+
+    const allChain = formatToolStep({
+      id: 'ih-all-chain',
+      name: 'inspect_holdings',
+      state: 'output-available',
+      input: { chain: 'base' },
+      output: { tokens: [{ key: 'base:0xusdc' }], positions: [{ key: 'base:0xpool' }] },
+    });
+    expect(allChain.railTitle).toBe('Base holdings');
+    expect(allChain.railDetail).toBe('1 token · 1 position');
+
+    // Sister tool filter preservation: analyze_defi_risks, get_value_history, get_recent_transfers
+    const chainRisks = formatToolStep({
+      id: 'risk-base',
+      name: 'analyze_defi_risks',
+      state: 'output-available',
+      input: { wallet: 'vitalik.eth', chain: 'base' },
+      output: { criticalCount: 0, lowHealthCount: 0 },
+    });
+    expect(chainRisks.railTitle).toBe('Base DeFi risks');
+    expect(chainRisks.railDetail).toBe('vitalik.eth · Concentration & debt checked');
+
+    const walletHist = formatToolStep({
+      id: 'hist-v',
+      name: 'get_value_history',
+      state: 'output-available',
+      input: { wallet: 'vitalik.eth' },
+      output: { pointsCount: 42 },
+    });
+    expect(walletHist.railTitle).toBe('vitalik.eth 7-day trend');
+    expect(walletHist.triggerDoneLabel).toBe('Checked vitalik.eth 7-day trend');
+    expect(walletHist.railDetail).toBe('42 points · 4h cadence');
+
+    const walletTx = formatToolStep({
+      id: 'tx-v',
+      name: 'get_recent_transfers',
+      state: 'output-available',
+      input: { wallet: 'vitalik.eth', chain: 'eth', includeUnverified: true },
+      output: { chains: ['eth'], count: 5 },
+    });
+    expect(walletTx.railTitle).toBe('vitalik.eth transfers');
+    expect(walletTx.railDetail).toBe('Ethereum · 5 txs · incl. unverified');
+  });
+
+  it('preserves superset holdings-list cards against later subset cards and upgrades earlier subset cards', () => {
+    const richPayload = {
+      address: '0x00000000000000000000000000000000000000aa',
+      tokens: [
+        { key: 'ETH', symbol: 'ETH', valueUsd: 5000 },
+        { key: 'USDC', symbol: 'USDC', valueUsd: 3000 },
+      ],
+      positions: [{ key: 'eth:0xpool1', protocol: 'Aave V3', netUsd: 1200 }],
+    };
+    const positionsSubset = {
+      address: '0x00000000000000000000000000000000000000aa',
+      tokens: [],
+      positions: [{ key: 'eth:0xpool1', protocol: 'Aave V3', netUsd: 1200 }],
+    };
+    const tokensSubset = {
+      address: '0x00000000000000000000000000000000000000aa',
+      tokens: [
+        { key: 'ETH', symbol: 'ETH', valueUsd: 5000 },
+        { key: 'USDC', symbol: 'USDC', valueUsd: 3000 },
+      ],
+      positions: [],
+    };
+
+    // 1. Rich card followed by subset card with SAME title must NOT clobber the rich card
+    const sameTitleDrop = dedupeCards([
+      { cardId: 'rich', cardType: 'holdings-list', title: 'Holdings Breakdown', payload: richPayload },
+      { cardId: 'sub', cardType: 'holdings-list', title: 'Holdings Breakdown', payload: positionsSubset },
+    ]);
+    expect(sameTitleDrop.map((c) => c.cardId)).toEqual(['rich']);
+
+    // 2. Rich card followed by subset card with DIFFERENT title ("DeFi Positions") drops redundant subset
+    const diffTitleDrop = dedupeCards([
+      { cardId: 'rich', cardType: 'holdings-list', title: 'Holdings Breakdown', payload: richPayload },
+      { cardId: 'sub', cardType: 'holdings-list', title: 'DeFi Positions', payload: positionsSubset },
+    ]);
+    expect(diffTitleDrop.map((c) => c.cardId)).toEqual(['rich']);
+
+    // 3. Earlier subset cards replaced cleanly in-place when a later strict superset card arrives
+    const upgraded = dedupeCards([
+      { cardId: 'sub-pos', cardType: 'holdings-list', title: 'DeFi Positions', payload: positionsSubset },
+      { cardId: 'other', cardType: 'wallet-summary', title: 'Summary', payload: {} },
+      { cardId: 'sub-tok', cardType: 'holdings-list', title: 'Token Holdings', payload: tokensSubset },
+      { cardId: 'rich', cardType: 'holdings-list', title: 'Holdings Breakdown', payload: richPayload },
+    ]);
+    expect(upgraded.map((c) => c.cardId)).toEqual(['rich', 'other']);
+
+    // 4. Different wallet addresses with overlapping merged symbol keys are NOT treated as subsets
+    const otherWalletSubset = {
+      address: '0x00000000000000000000000000000000000000bb',
+      tokens: [{ key: 'ETH', symbol: 'ETH', valueUsd: 900 }],
+      positions: [],
+    };
+    const crossWallet = dedupeCards([
+      { cardId: 'wallet-a', cardType: 'holdings-list', title: 'Holdings Breakdown', payload: richPayload },
+      { cardId: 'wallet-b', cardType: 'holdings-list', title: 'Holdings Breakdown', payload: otherWalletSubset },
+    ]);
+    expect(crossWallet.map((c) => c.cardId)).toEqual(['wallet-a', 'wallet-b']);
+  });
+
   it('formats web_search labels with input-streaming guard, query truncation, and honest error state', () => {
     const streaming = formatToolStep({
       id: 'ws-stream',

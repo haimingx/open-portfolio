@@ -25,10 +25,43 @@ const inputSchema = z.object({
     .describe('Token subset filter: "all" (default), "unpriced" (price is null or 0), or "dust" (positive value below maxUsd, default $10).'),
   minUsd: z.number().min(0).optional().describe('Minimum USD value filter.'),
   maxUsd: z.number().min(0).optional().describe('Maximum USD value filter (also sets the dust threshold, default 10).'),
-  kind: z.enum(['tokens', 'positions', 'all']).default('all'),
+  kind: z
+    .enum(['tokens', 'positions', 'all'])
+    .default('all')
+    .describe(
+      'Subset to return: "all" (default) returns BOTH held tokens AND DeFi positions in one call. Pass "tokens" or "positions" only when exclusively requesting one subset; never make two overlapping inspect_holdings calls in one turn for tokens and positions.',
+    ),
   merge: z.boolean().default(true).describe('Merge same-symbol tokens across chains when unfiltered.'),
   limit: z.number().int().min(1).max(30).default(12),
 });
+
+function buildHoldingsCardTitle(options: {
+  subsetFilter: 'all' | 'unpriced' | 'dust';
+  kind: 'tokens' | 'positions' | 'all';
+  dustCeiling: number;
+  symbol?: string;
+  chainDisplayName: string | null;
+}): string {
+  const { subsetFilter, kind, dustCeiling, symbol, chainDisplayName } = options;
+  if (subsetFilter === 'unpriced') {
+    return chainDisplayName ? `Unpriced Tokens on ${chainDisplayName}` : 'Unpriced Tokens';
+  }
+  if (subsetFilter === 'dust') {
+    return chainDisplayName
+      ? `Dust Tokens on ${chainDisplayName} (< $${dustCeiling})`
+      : `Dust Tokens (< $${dustCeiling})`;
+  }
+  if (kind === 'positions') {
+    if (symbol) return `DeFi Positions matching ${symbol}`;
+    return chainDisplayName ? `DeFi Positions on ${chainDisplayName}` : 'DeFi Positions';
+  }
+  if (kind === 'tokens') {
+    if (symbol) return `Tokens matching ${symbol}`;
+    return chainDisplayName ? `Tokens on ${chainDisplayName}` : 'Token Holdings';
+  }
+  if (symbol) return `Holdings matching ${symbol}`;
+  return chainDisplayName ? `Holdings on ${chainDisplayName}` : 'Holdings Breakdown';
+}
 
 export const inspectHoldingsTool = defineServerTool<
   z.infer<typeof inputSchema>,
@@ -37,7 +70,7 @@ export const inspectHoldingsTool = defineServerTool<
 >({
   name: 'inspect_holdings',
   description:
-    'Inspects a wallet’s held token balances, unit prices, and DeFi positions with optional chain, symbol/protocol, minimum USD value, kind, and cross-chain merge filters. For general spot/market token prices (including tokens the wallet may not hold), use get_token_price.',
+    'Inspects a wallet’s held token balances, unit prices, AND DeFi positions in a single call (kind defaults to "all"), with optional chain, symbol/protocol, unpriced/dust, USD value, kind, and cross-chain merge filters. For general spot/market token prices (including tokens the wallet may not hold), use get_token_price.',
   inputSchema,
   execute: async (input, ctx) => {
     const target = input.wallet ?? ctx.pageContext?.wallet?.address;
@@ -226,16 +259,13 @@ export const inspectHoldingsTool = defineServerTool<
       },
       uiCard: {
         type: 'holdings-list',
-        title:
-          subsetFilter === 'unpriced'
-            ? 'Unpriced Tokens'
-            : subsetFilter === 'dust'
-              ? `Dust Tokens (< $${dustCeiling})`
-              : symbolFilter
-                ? `Holdings matching ${input.symbol}`
-                : chainDisplayName
-                  ? `Holdings on ${chainDisplayName}`
-                  : 'Holdings Breakdown',
+        title: buildHoldingsCardTitle({
+          subsetFilter,
+          kind: input.kind,
+          dustCeiling,
+          symbol: input.symbol?.trim(),
+          chainDisplayName,
+        }),
         payload: {
           address: portfolio.address,
           filter: subsetFilter,
