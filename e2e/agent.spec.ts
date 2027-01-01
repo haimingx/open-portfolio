@@ -2542,4 +2542,424 @@ test.describe('Built-in Page Agent', () => {
     await expect(trendingLinks.nth(1)).toHaveAttribute('target', '_blank');
     expect(await trendingCard.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   });
+
+  test('unlocks host scroll cleanly across 390px -> 1280px -> 768px breakpoint transitions while keeping desktop docked scroll independent', async ({ page }) => {
+    await mockAgentEndpoints(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/${WALLET}`);
+    await expect(page.locator('.layer').first()).toBeVisible();
+
+    const drawer = page.getByTestId('agent-drawer');
+    await expect(drawer).toBeHidden();
+
+    // Scroll host page down past PAST_LEAD (260px) and wait for sticky .scrolled TopBar layout to settle before recording scrollY
+    await page.evaluate(() => {
+      const y = Math.min(360, Math.max(280, document.documentElement.scrollHeight - window.innerHeight));
+      window.scrollTo(0, y);
+    });
+    await expect(page.locator('.scrolled .top')).toBeVisible();
+    const targetScrollY = await page.evaluate(() => window.scrollY);
+    expect(targetScrollY).toBeGreaterThan(260);
+
+    await page.getByTestId('ask-ai-trigger').click();
+    await expect(drawer).toBeVisible();
+    await expect(page.locator('html')).toHaveClass(/agent-overlay-open/);
+    await expect(page.locator('body')).toHaveCSS('position', 'static');
+    await expect(page.locator('body')).toHaveCSS('padding-right', '0px');
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - targetScrollY)).toBeLessThanOrEqual(1);
+
+    // Resize up to desktop docked mode (1280x800) while open -> overlay class clears & exact scrollY stays intact
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(drawer).toBeVisible();
+    await expect(page.locator('html')).not.toHaveClass(/agent-overlay-open/);
+    await expect(page.locator('body')).toHaveCSS('position', 'static');
+    await expect(async () => {
+      const y = await page.evaluate(() => window.scrollY);
+      expect(Math.abs(y - targetScrollY)).toBeLessThanOrEqual(2);
+    }).toPass();
+
+    // Desktop docked mode leaves host page 100% independently scrollable via mouse wheel
+    const sheetBox = (await page.locator('.sheet').boundingBox())!;
+    const beforeDesktopWheelY = await page.evaluate(() => window.scrollY);
+    await page.mouse.move(sheetBox.x + 80, Math.min(sheetBox.y + 40, 400));
+    await page.mouse.wheel(0, 260);
+    await expect(async () => {
+      const afterWheelY = await page.evaluate(() => window.scrollY);
+      expect(afterWheelY).toBeGreaterThan(beforeDesktopWheelY + 20);
+    }).toPass();
+    const scrolledDesktopY = await page.evaluate(() => window.scrollY);
+
+    // Resize back into tablet overlay mode (768x900) while open -> overlay lock re-engages with zero right-edge gap
+    await page.setViewportSize({ width: 768, height: 900 });
+    await expect(drawer).toBeVisible();
+    await expect(page.locator('html')).toHaveClass(/agent-overlay-open/);
+    await expect(page.locator('body')).toHaveCSS('position', 'static');
+    await expect(page.locator('body')).toHaveCSS('padding-right', '0px');
+    const tabletHostBox = (await page.locator('.agent-host').boundingBox())!;
+    const tabletTopBox = (await page.locator('.top').boundingBox())!;
+    expect(Math.abs((tabletHostBox.x + tabletHostBox.width) - 768)).toBeLessThanOrEqual(1);
+    expect(Math.abs((tabletTopBox.x + tabletTopBox.width) - 768)).toBeLessThanOrEqual(1);
+
+    // Closing overlay keeps exact scrollY with zero jump
+    await drawer.getByRole('button', { name: 'Close Assistant' }).click();
+    await expect(drawer).toBeHidden();
+    await expect(page.locator('html')).not.toHaveClass(/agent-overlay-open/);
+    await expect(async () => {
+      const restoredY = await page.evaluate(() => window.scrollY);
+      expect(Math.abs(restoredY - scrolledDesktopY)).toBeLessThanOrEqual(2);
+    }).toPass();
+  });
+});
+
+test.describe('Mobile Assistant Drawer Scroll Isolation', () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  async function dispatchTouchMove(
+    page: Page,
+    selector: string,
+    deltaY: number,
+    options?: { deltaX?: number; offsetX?: number; offsetY?: number },
+  ): Promise<boolean> {
+    return page.evaluate(
+      ({ sel, dy, dx, offsetX, offsetY }) => {
+        const el = document.querySelector(sel);
+        if (!el) throw new Error(`Missing element: ${sel}`);
+        const rect = el.getBoundingClientRect();
+        const x = offsetX !== undefined ? rect.left + offsetX : rect.left + rect.width / 2;
+        const y = offsetY !== undefined ? rect.top + offsetY : rect.top + rect.height / 2;
+        const startTouch = new Touch({
+          identifier: 1,
+          target: el,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+        });
+        const moveTouch = new Touch({
+          identifier: 1,
+          target: el,
+          clientX: x + dx,
+          clientY: y + dy,
+          pageX: x + dx,
+          pageY: y + dy,
+        });
+        el.dispatchEvent(
+          new TouchEvent('touchstart', {
+            bubbles: true,
+            cancelable: true,
+            touches: [startTouch],
+            targetTouches: [startTouch],
+            changedTouches: [startTouch],
+          }),
+        );
+        const moveEvent = new TouchEvent('touchmove', {
+          bubbles: true,
+          cancelable: true,
+          touches: [moveTouch],
+          targetTouches: [moveTouch],
+          changedTouches: [moveTouch],
+        });
+        el.dispatchEvent(moveEvent);
+        return moveEvent.defaultPrevented;
+      },
+      {
+        sel: selector,
+        dy: deltaY,
+        dx: options?.deltaX ?? 0,
+        offsetX: options?.offsetX,
+        offsetY: options?.offsetY,
+      },
+    );
+  }
+
+  test('locks host scroll on mobile overlay, isolates touch/wheel across chrome, empty/overflowing body, sparkline, and History, and restores exact scrollY on dismiss', async ({ page }) => {
+    const longMarkdown = Array.from(
+      { length: 26 },
+      (_, i) => `- Mobile audit point ${i + 1}: Breakdown of wallet exposure across chains and liquidity venues.`,
+    ).join('\n');
+
+    await page.route('**/api/agent/me', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          actor: { kind: 'anonymous', authenticated: false },
+          persistenceEnabled: true,
+          authEnabled: false,
+          providers: { google: false, twitter: false },
+        }),
+      });
+    });
+
+    await page.route('**/api/agent/sessions?*', async (route) => {
+      const sessions = Array.from({ length: 12 }, (_, idx) => ({
+        id: `sess-mob-${idx + 1}`,
+        ownerUserId: null,
+        ownerAnonId: 'anon-e2e',
+        scopeKey: `wallet:${WALLET}`,
+        title: `Mobile Session #${idx + 1}`,
+        createdAt: `2026-01-${String(12 - idx).padStart(2, '0')}T00:00:00.000Z`,
+        updatedAt: `2026-01-${String(12 - idx).padStart(2, '0')}T00:00:00.000Z`,
+      }));
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ sessions }),
+      });
+    });
+
+    await page.route('**/api/agent/chat', async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'x-vercel-ai-ui-message-stream': 'v1',
+          'X-Agent-Session-Id': 'sess-mob-live',
+        },
+        body: sseStream([
+          { type: 'start', messageId: 'asst-mob-1' },
+          { type: 'start-step' },
+          {
+            type: 'data-ui-card',
+            id: 'card-mob-price',
+            data: {
+              cardId: 'card-mob-price',
+              cardType: 'token-price',
+              title: 'ETH Price',
+              payload: {
+                symbol: 'ETH',
+                name: 'Ether',
+                chain: 'eth',
+                chainName: 'Ethereum',
+                source: 'market',
+                priceUsd: 2450,
+                price24hAgoUsd: 2400,
+                change24hUsd: 50,
+                change24hPct: 2.08,
+                history7d: {
+                  highUsd: 2520,
+                  lowUsd: 2310,
+                  volume24h: 12000,
+                  points: [
+                    { time: '2026-12-25T00:00:00Z', close: 2320 },
+                    { time: '2026-12-27T00:00:00Z', close: 2390 },
+                    { time: '2026-12-29T00:00:00Z', close: 2510 },
+                    { time: '2026-12-31T00:00:00Z', close: 2450 },
+                  ],
+                },
+              },
+            },
+          },
+          { type: 'text-start', id: 'txt-mob-1' },
+          { type: 'text-delta', id: 'txt-mob-1', delta: longMarkdown },
+          { type: 'text-end', id: 'txt-mob-1' },
+          { type: 'finish-step' },
+          { type: 'finish', finishReason: 'stop' },
+        ]),
+      });
+    });
+
+    await page.goto(`/${WALLET}`);
+    await expect(page.locator('.layer').first()).toBeVisible();
+
+    // 1. Pre-scroll host page past PAST_LEAD (260px) and wait for sticky .scrolled TopBar (+32px phone row) to settle
+    await page.evaluate(() => {
+      const y = Math.min(400, Math.max(280, document.documentElement.scrollHeight - window.innerHeight));
+      window.scrollTo(0, y);
+    });
+    await expect(page.locator('.scrolled .top')).toBeVisible();
+    const savedScrollY = await page.evaluate(() => window.scrollY);
+    expect(savedScrollY).toBeGreaterThan(260);
+
+    // 2. Open Assistant via Ask -> detached floating card (8px inset, ~75% height leaving generous Strata visible), html.agent-overlay-open, body static with 0 right padding, window.scrollY unchanged
+    await page.getByTestId('ask-ai-trigger').click();
+    const drawer = page.getByTestId('agent-drawer');
+    await expect(drawer).toBeVisible();
+    await expect(drawer).toBeInViewport({ ratio: 1 });
+    await expect(drawer).toHaveCSS('border-radius', '2px');
+
+    const drawerBox = (await drawer.boundingBox())!;
+    expect(Math.abs(drawerBox.x - 8)).toBeLessThanOrEqual(1);
+    expect(Math.abs((drawerBox.x + drawerBox.width) - (390 - 8))).toBeLessThanOrEqual(1);
+    expect(Math.abs((drawerBox.y + drawerBox.height) - (844 - 8))).toBeLessThanOrEqual(1);
+    expect(drawerBox.y).toBeGreaterThan(60);
+    expect(Math.abs(drawerBox.height - 844 * 0.75)).toBeLessThanOrEqual(2);
+
+    await expect(page.locator('html')).toHaveClass(/agent-overlay-open/);
+    await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
+    await expect(page.locator('body')).toHaveCSS('position', 'static');
+    await expect(page.locator('body')).toHaveCSS('padding-right', '0px');
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - savedScrollY)).toBeLessThanOrEqual(1);
+
+    const hostBox = (await page.locator('.agent-host').boundingBox())!;
+    const topBox = (await page.locator('.top').boundingBox())!;
+    expect(Math.abs((hostBox.x + hostBox.width) - 390)).toBeLessThanOrEqual(1);
+    expect(Math.abs((topBox.x + topBox.width) - 390)).toBeLessThanOrEqual(1);
+    await expect(page.locator('.scrolled .top')).toBeVisible();
+
+    const textarea = drawer.getByRole('textbox', { name: 'Ask Assistant' });
+    await expect(textarea).toHaveCSS('font-size', '16px');
+    await expect(textarea).not.toBeFocused();
+    await expect(drawer.locator('.agent-body')).toHaveCSS('overscroll-behavior', 'contain');
+    await expect(page.locator('.agent-backdrop')).toHaveCSS('touch-action', 'none');
+
+    // 3. Empty non-overflowing .agent-body + chrome (.agent-header, .agent-composer, .agent-backdrop top & 8px margin) cancel all vertical touchmoves
+    const emptyOverflows = await drawer
+      .locator('.agent-body')
+      .evaluate((el) => el.scrollHeight > el.clientHeight + 1);
+    expect(emptyOverflows).toBe(false);
+
+    for (const sel of ['.agent-body', '.agent-header', '.agent-composer', '.agent-backdrop']) {
+      const offsetY = sel === '.agent-backdrop' ? 24 : undefined;
+      expect(await dispatchTouchMove(page, sel, -60, { offsetY })).toBe(true);
+      expect(await dispatchTouchMove(page, sel, 60, { offsetY })).toBe(true);
+    }
+    // 8px left breathing margin beside the floating card also blocks touch bleed-through
+    expect(await dispatchTouchMove(page, '.agent-backdrop', -60, { offsetX: 3, offsetY: 420 })).toBe(true);
+    expect(await dispatchTouchMove(page, '.agent-backdrop', 60, { offsetX: 3, offsetY: 420 })).toBe(true);
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - savedScrollY)).toBeLessThanOrEqual(1);
+
+    // 4. Populate overflowing conversation + TokenPriceCard with EditorialSparkline
+    await textarea.fill('Audit my portfolio and ETH price');
+    await drawer.getByRole('button', { name: 'Send' }).click();
+    const priceCard = drawer.locator('[data-card-type="token-price"]');
+    await expect(priceCard).toBeVisible();
+    await expect(drawer.locator('.agent-md')).toContainText('Mobile audit point 26');
+
+    const bodyEl = drawer.locator('.agent-body');
+    const bodyMetrics = await bodyEl.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    }));
+    expect(bodyMetrics.scrollHeight).toBeGreaterThan(bodyMetrics.clientHeight + 40);
+
+    // Overflowing body at bottom blocks downward scroll (finger up: dy < 0), allows upward scroll (finger down: dy > 0)
+    await bodyEl.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    expect(await dispatchTouchMove(page, '.agent-body', -60)).toBe(true);
+    expect(await dispatchTouchMove(page, '.agent-body', 60)).toBe(false);
+
+    // Scroll to top -> blocks upward overscroll (finger down: dy > 0), allows scrolling down over .agent-body and sparkline
+    await bodyEl.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    expect(await dispatchTouchMove(page, '.agent-body', 60)).toBe(true);
+    expect(await dispatchTouchMove(page, '.agent-body', -60)).toBe(false);
+
+    // Vertical touch over sparkline allows .agent-body to scroll; horizontal touch over sparkline (CSS touch-action: pan-y) is allowed for scrubbing
+    const sparkBox = priceCard.locator('.agent-spark-box');
+    await expect(sparkBox).toHaveCSS('touch-action', 'pan-y');
+    expect(await dispatchTouchMove(page, '.agent-spark-box', -60)).toBe(false);
+    expect(await dispatchTouchMove(page, '.agent-spark-box', 0, { deltaX: 48 })).toBe(false);
+
+    // Touch horizontal scrub updates readout and clears cleanly on pointerup (no stuck scrub state on iOS)
+    await page.evaluate(() => {
+      const el = document.querySelector('.agent-spark-box');
+      if (!el) throw new Error('Missing spark box');
+      const rect = el.getBoundingClientRect();
+      const y = rect.top + rect.height / 2;
+      el.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          pointerId: 7,
+          pointerType: 'touch',
+          clientX: rect.left + 8,
+          clientY: y,
+        }),
+      );
+      el.dispatchEvent(
+        new PointerEvent('pointermove', {
+          bubbles: true,
+          pointerId: 7,
+          pointerType: 'touch',
+          clientX: rect.left + 32,
+          clientY: y,
+        }),
+      );
+    });
+    await expect(priceCard.getByTestId('spark-scrub-tag')).toBeVisible();
+    await page.evaluate(() => {
+      const el = document.querySelector('.agent-spark-box');
+      el?.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          pointerId: 7,
+          pointerType: 'touch',
+        }),
+      );
+    });
+    await expect(priceCard.getByTestId('spark-scrub-tag')).toHaveCount(0);
+
+    // Wheel inside .agent-body scrolls internally while window.scrollY remains untouched
+    const bodyBox = (await bodyEl.boundingBox())!;
+    await page.mouse.move(bodyBox.x + bodyBox.width / 2, bodyBox.y + bodyBox.height / 2);
+    await page.mouse.wheel(0, 180);
+    await expect(async () => {
+      expect(await bodyEl.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    }).toPass();
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - savedScrollY)).toBeLessThanOrEqual(1);
+
+    // 5. History popover on mobile (390x844 and short 320x640): fits above composer, isolates .agent-body & host
+    const bodyTopBeforeHistory = await bodyEl.evaluate((el) => {
+      el.scrollTop = 120;
+      return el.scrollTop;
+    });
+    await drawer.getByRole('button', { name: 'History' }).click();
+    const historyPopover = drawer.getByTestId('agent-history-panel');
+    const historyList = historyPopover.locator('.agent-history-list');
+    await expect(historyList.locator('.agent-history-item')).toHaveCount(12);
+
+    for (const vp of [
+      { width: 390, height: 844 },
+      { width: 320, height: 640 },
+    ]) {
+      await page.setViewportSize(vp);
+      const popBox = (await historyPopover.boundingBox())!;
+      const compBox = (await drawer.getByTestId('agent-composer').boundingBox())!;
+      expect(popBox.y + popBox.height).toBeLessThanOrEqual(compBox.y + 1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    // Inside History: scrim blocks touch; History list scrolls internally and blocks top/bottom boundary bleed
+    expect(await dispatchTouchMove(page, '.agent-history-scrim', -60, { offsetY: 360 })).toBe(true);
+    expect(await dispatchTouchMove(page, '.agent-history-list', 60)).toBe(true);
+    expect(await dispatchTouchMove(page, '.agent-history-list', -60)).toBe(false);
+    await historyList.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    expect(await dispatchTouchMove(page, '.agent-history-list', -60)).toBe(true);
+    expect(await bodyEl.evaluate((el) => el.scrollTop)).toBe(bodyTopBeforeHistory);
+
+    // First Escape closes History only (overlay lock remains active); second Escape closes drawer and keeps exact scrollY
+    await page.keyboard.press('Escape');
+    await expect(historyPopover).toHaveCount(0);
+    await expect(drawer).toBeVisible();
+    await expect(page.locator('html')).toHaveClass(/agent-overlay-open/);
+
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(page.locator('html')).not.toHaveClass(/agent-overlay-open/);
+    await expect(page.locator('body')).toHaveCSS('position', 'static');
+    await expect(page.getByTestId('ask-ai-trigger')).toBeFocused();
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - savedScrollY)).toBeLessThanOrEqual(1);
+
+    // 6. Close button and backdrop tap both restore exact scrollY
+    await page.getByTestId('ask-ai-trigger').click();
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole('button', { name: 'Close Assistant' }).click();
+    await expect(drawer).toBeHidden();
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - savedScrollY)).toBeLessThanOrEqual(1);
+
+    await page.getByTestId('ask-ai-trigger').click();
+    await expect(drawer).toBeVisible();
+    await page.locator('.agent-backdrop').click({ position: { x: 20, y: 20 } });
+    await expect(drawer).toBeHidden();
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - savedScrollY)).toBeLessThanOrEqual(1);
+  });
 });

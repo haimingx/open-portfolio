@@ -27,6 +27,7 @@ import {
 import { SparklesIcon } from '../icons';
 import { AgentMessages } from './agent-messages';
 import { createPortfolioCardRegistry } from './cards';
+import { useDrawerScrollIsolation } from './scroll-lock';
 
 interface AgentMeResponse {
   actor: {
@@ -113,6 +114,7 @@ function formatRelativeTime(iso: string): string {
 
 export function AgentDrawer({
   open,
+  isOverlay = false,
   autoFocusNonce = 0,
   pageContext,
   actionHandlers,
@@ -128,12 +130,13 @@ export function AgentDrawer({
   onResetWidth,
 }: {
   open: boolean;
+  isOverlay?: boolean;
   autoFocusNonce?: number;
   pageContext: PortfolioPageContext;
   actionHandlers: ActionHandlerMap;
   pendingPrompt: { text: string; focusedEntity?: FocusedEntity; nonce: number } | null;
   onConsumePendingPrompt: () => void;
-  onClose: () => void;
+  onClose: (options?: { restoreFocus?: boolean }) => void;
   onStreamingChange?: (isStreaming: boolean) => void;
   widthStyle?: CSSProperties;
   currentWidth?: number;
@@ -203,6 +206,10 @@ export function AgentDrawer({
       createPortfolioCardRegistry({
         currentWalletAddress: activeWalletAddr?.toLowerCase() ?? null,
         onFocusItem: (kind, key) => {
+          if (isOverlay) {
+            setHistoryOpen(false);
+            onClose({ restoreFocus: false });
+          }
           void actionHandlers.ui_focus_item?.(
             { kind, key },
             { actionId: `card:${key}`, name: 'ui_focus_item', args: { kind, key } },
@@ -227,8 +234,15 @@ export function AgentDrawer({
           );
         },
       }),
-    [actionHandlers, activeWalletAddr],
+    [actionHandlers, activeWalletAddr, isOverlay, onClose],
   );
+
+  useDrawerScrollIsolation({
+    locked: open && isOverlay,
+    containHistory: open && historyOpen,
+    drawerRef,
+    historyListRef,
+  });
 
   // Sync subtle bottom hairline weight with the host .top bar on scroll (height is pure CSS --topbar-h).
   useEffect(() => {
@@ -258,50 +272,6 @@ export function AgentDrawer({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, historyOpen, onClose]);
 
-  // Contain all wheel & touch scroll inside History while open (handles both overflowing boundaries and short non-overflowing lists with zero scrollbar layout shift).
-  useEffect(() => {
-    if (!open || !historyOpen) return;
-    const drawer = drawerRef.current;
-    if (!drawer) return;
-
-    const onWheel = (event: WheelEvent) => {
-      const list = historyListRef.current;
-      const target = event.target as Node | null;
-      const insideList = Boolean(list && target && list.contains(target));
-      if (!insideList || !list) {
-        event.preventDefault();
-        return;
-      }
-      const canScroll = list.scrollHeight > list.clientHeight + 1;
-      if (!canScroll) {
-        event.preventDefault();
-        return;
-      }
-      const atTop = list.scrollTop <= 0 && event.deltaY < 0;
-      const atBottom =
-        list.scrollTop + list.clientHeight >= list.scrollHeight - 1 && event.deltaY > 0;
-      if (atTop || atBottom) {
-        event.preventDefault();
-      }
-    };
-
-    const onTouchMove = (event: TouchEvent) => {
-      const list = historyListRef.current;
-      const target = event.target as Node | null;
-      const insideList = Boolean(list && target && list.contains(target));
-      if (!insideList || !list || list.scrollHeight <= list.clientHeight + 1) {
-        event.preventDefault();
-      }
-    };
-
-    drawer.addEventListener('wheel', onWheel, { passive: false });
-    drawer.addEventListener('touchmove', onTouchMove, { passive: false });
-    return () => {
-      drawer.removeEventListener('wheel', onWheel);
-      drawer.removeEventListener('touchmove', onTouchMove);
-    };
-  }, [open, historyOpen]);
-
   // Close floating History popover when clicking outside the popover or its trigger button.
   useEffect(() => {
     if (!open || !historyOpen) return;
@@ -316,11 +286,13 @@ export function AgentDrawer({
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [open, historyOpen]);
 
-  // Only focus composer on explicit user-initiated opens (never on passive default-open).
+  // Only focus composer on explicit user-initiated opens on fine-pointer devices (never on passive default-open or coarse touch).
   useEffect(() => {
     if (open && autoFocusNonce > lastFocusNonceRef.current) {
       lastFocusNonceRef.current = autoFocusNonce;
-      inputRef.current?.focus({ preventScroll: true });
+      if (!window.matchMedia('(pointer: coarse)').matches) {
+        inputRef.current?.focus({ preventScroll: true });
+      }
     }
   }, [open, autoFocusNonce]);
 

@@ -34,6 +34,7 @@ const TOP_Y = 6;
 const MID_Y = 50;
 const BOTTOM_Y = 94;
 const SPAN_Y = BOTTOM_Y - TOP_Y;
+const TOUCH_GESTURE_SLOP_PX = 6;
 
 const utcMonthDay = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
@@ -90,6 +91,12 @@ export function EditorialSparkline({
   onScrubChange,
 }: EditorialSparklineProps) {
   const plotRef = useRef<HTMLDivElement>(null);
+  const touchGestureRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    mode: 'pending' | 'scrub' | 'scroll';
+  } | null>(null);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
   const geometry = useMemo(() => {
@@ -138,12 +145,12 @@ export function EditorialSparkline({
   const narrowTicks = sampleDateTicks(coords, 3, formatAxisLabel);
   const hasDateTicks = wideTicks.length > 0 || narrowTicks.length > 0;
 
-  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const updateScrubFromClientX = (clientX: number) => {
     const plot = plotRef.current;
     if (!plot) return;
     const rect = plot.getBoundingClientRect();
     if (rect.width <= 0) return;
-    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
     const nextIdx = Math.round(ratio * (coords.length - 1));
     if (nextIdx === activeIndex) return;
     setActiveIndex(nextIdx);
@@ -157,17 +164,57 @@ export function EditorialSparkline({
     });
   };
 
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse') return;
+    touchGestureRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      mode: 'pending',
+    };
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse') {
+      updateScrubFromClientX(event.clientX);
+      return;
+    }
+    const gesture = touchGestureRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId || gesture.mode === 'scroll') return;
+
+    if (gesture.mode === 'pending') {
+      const dx = Math.abs(event.clientX - gesture.startX);
+      const dy = Math.abs(event.clientY - gesture.startY);
+      if (dx < TOUCH_GESTURE_SLOP_PX && dy < TOUCH_GESTURE_SLOP_PX) return;
+      if (dy > dx) {
+        gesture.mode = 'scroll';
+        return;
+      }
+      gesture.mode = 'scrub';
+    }
+    updateScrubFromClientX(event.clientX);
+  };
+
   const handlePointerLeave = () => {
+    touchGestureRef.current = null;
     if (activeIndex !== null) {
       setActiveIndex(null);
     }
     onScrubChange?.(null);
   };
 
+  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'mouse') {
+      handlePointerLeave();
+    }
+  };
+
   return (
     <div
       className="agent-spark-box"
+      onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
       onPointerLeave={handlePointerLeave}
       onPointerCancel={handlePointerLeave}
     >

@@ -93,6 +93,16 @@ function getViewportWidth(): number {
   return window.innerWidth;
 }
 
+function subscribeDesktopDocked(cb: () => void): () => void {
+  const mql = window.matchMedia(DESKTOP_DOCKED_MEDIA);
+  mql.addEventListener('change', cb);
+  return () => mql.removeEventListener('change', cb);
+}
+
+function getIsDockedDesktop(): boolean {
+  return window.matchMedia(DESKTOP_DOCKED_MEDIA).matches;
+}
+
 function isValidWalletSegment(value: unknown): value is string {
   return typeof value === 'string' && WALLET_SEGMENT_RE.test(value.trim());
 }
@@ -186,7 +196,12 @@ export function PageControllerProvider({
   const [autoFocusNonce, setAutoFocusNonce] = useState(0);
   const [focusedItem, setFocusedItem] = useState<FocusedPageItem | null>(null);
 
-  const isDockedDesktop = viewportWidth >= 1024;
+  const isDockedDesktop = useSyncExternalStore(
+    subscribeDesktopDocked,
+    getIsDockedDesktop,
+    () => false,
+  );
+  const isOverlay = !isDockedDesktop;
   const rawCustomWidth = customWidth !== undefined ? customWidth : storedWidth;
   const effectiveCustomWidth =
     isDockedDesktop && rawCustomWidth !== null
@@ -254,7 +269,7 @@ export function PageControllerProvider({
     writeStoredOpenPref(false);
     setPendingPrompt(null);
     if (options?.restoreFocus !== false) {
-      askButtonRef.current?.focus();
+      askButtonRef.current?.focus({ preventScroll: true });
     }
   }, []);
 
@@ -431,6 +446,7 @@ export function PageControllerProvider({
       {agentEnabled && (
         <AgentDrawer
           open={isOpen}
+          isOverlay={isOverlay}
           autoFocusNonce={autoFocusNonce}
           pageContext={pageContext}
           actionHandlers={actionHandlers}
