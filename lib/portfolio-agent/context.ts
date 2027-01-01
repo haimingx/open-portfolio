@@ -1,6 +1,8 @@
 import { z } from 'zod';
-import { COUNTED_RULE } from '@/lib/constants';
+import { COUNTED_RULE, NATIVE_ID } from '@/lib/constants';
 import { getComparePeersExcluding } from '@/lib/famous-wallets';
+import { groupTokens, type TokenGroup } from '@/lib/portfolio';
+import type { TokenHolding } from '@/lib/types';
 
 export const WalletRefSchema = z.object({
   address: z.string().min(1).max(100),
@@ -231,10 +233,110 @@ function pickSlotVariant<T>(items: readonly T[], baseSeed: number, nonce: number
   return items[mixed % items.length];
 }
 
+const STABLECOIN_SYMBOLS = new Set([
+  'USDC',
+  'USDC.E',
+  'USDBC',
+  'USDT',
+  'USDT0',
+  'USD0',
+  'DAI',
+  'USDS',
+  'SUSDS',
+  'USDE',
+  'SUSDE',
+  'USD1',
+  'FDUSD',
+  'PYUSD',
+  'TUSD',
+  'FRAX',
+  'BUSD',
+  'LUSD',
+  'GHO',
+  'EURC',
+]);
+
+const SUB_CENT_PRICE = 0.01;
+const DOMINANT_TOKEN_SHARE = 0.6;
+const MIN_NATIVE_PROMPT_USD = 100;
+const MIN_NATIVE_PROMPT_SHARE = 0.05;
+const MIN_MULTICHAIN_PROMPT_SHARE = 0.1;
+
+function cleanRawSymbol(raw?: string): string {
+  if (!raw) return '';
+  return raw.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 16);
+}
+
+export function isStablecoinSymbol(symbol: string): boolean {
+  const upper = symbol.trim().toUpperCase();
+  if (!upper) return false;
+  if (STABLECOIN_SYMBOLS.has(upper)) return true;
+  const cleaned = cleanRawSymbol(upper).toUpperCase();
+  return Boolean(cleaned && STABLECOIN_SYMBOLS.has(cleaned));
+}
+
 function sanitizePromptSymbol(raw?: string): string {
-  if (!raw) return 'ETH';
-  const cleaned = raw.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 16);
-  return cleaned || 'ETH';
+  const cleaned = cleanRawSymbol(raw);
+  if (!cleaned || isStablecoinSymbol(cleaned)) return 'ETH';
+  return cleaned;
+}
+
+/**
+ * Selects a recognizable, non-stablecoin market token from wallet holdings for the
+ * starter price/news prompt, deprioritizing sub-cent meme/airdrop tokens and preferring
+ * native or multi-chain assets when no single regular-priced holding dominates.
+ */
+export function selectMarketPromptToken(tokens: readonly TokenHolding[]): string {
+  if (tokens.length === 0) return 'ETH';
+
+  const groups = groupTokens([...tokens], true);
+  const nonStables = groups.filter((g) => {
+    if (g.value <= 0 || g.price === null || !Number.isFinite(g.price) || g.price <= 0) {
+      return false;
+    }
+    const cleaned = cleanRawSymbol(g.symbol);
+    return Boolean(cleaned && !isStablecoinSymbol(g.symbol));
+  });
+
+  if (nonStables.length === 0) return 'ETH';
+
+  const regular = nonStables.filter((g) => (g.price ?? 0) >= SUB_CENT_PRICE);
+  if (regular.length === 0) {
+    return nonStables[0].value >= 1 ? cleanRawSymbol(nonStables[0].symbol) || 'ETH' : 'ETH';
+  }
+
+  const regularTotal = regular.reduce((sum, g) => sum + g.value, 0);
+  const isNative = (g: TokenGroup) => g.holdings.some((h) => h.tokenId === NATIVE_ID);
+  const chainCount = (g: TokenGroup) => new Set(g.holdings.map((h) => h.chain)).size;
+
+  const top = regular[0];
+  const topShare = regularTotal > 0 ? top.value / regularTotal : 0;
+  if (isNative(top) || topShare >= DOMINANT_TOKEN_SHARE) {
+    return cleanRawSymbol(top.symbol) || 'ETH';
+  }
+
+  const nativeCandidate = regular.find(
+    (g) =>
+      isNative(g) &&
+      g.value >= MIN_NATIVE_PROMPT_USD &&
+      regularTotal > 0 &&
+      g.value / regularTotal >= MIN_NATIVE_PROMPT_SHARE,
+  );
+  if (nativeCandidate) {
+    return cleanRawSymbol(nativeCandidate.symbol) || 'ETH';
+  }
+
+  const multiChainCandidate = regular.find(
+    (g) =>
+      chainCount(g) >= 2 &&
+      regularTotal > 0 &&
+      g.value / regularTotal >= MIN_MULTICHAIN_PROMPT_SHARE,
+  );
+  if (multiChainCandidate) {
+    return cleanRawSymbol(multiChainCandidate.symbol) || 'ETH';
+  }
+
+  return cleanRawSymbol(top.symbol) || 'ETH';
 }
 
 export function getSuggestedPrompts(
@@ -397,8 +499,9 @@ export function getSuggestedPrompts(
     prompt: `Compare this wallet side by side with ${peer} on net worth, chain mix, and on-chain age.`,
   };
 
-  // Slot 5: Token Price / External Catalyst (alternates cleanly across + New chat)
+  // Slot 5: Token Price / Chain & Crypto Market News (alternates cleanly across + New chat)
   const sym = sanitizePromptSymbol(ctx.summary?.topTokenSymbol);
+  const newsChain = filteredChain ?? topChainName;
   const slot5 = pickSlotVariant(
     [
       {
@@ -406,8 +509,10 @@ export function getSuggestedPrompts(
         prompt: `Check the live ${sym} market price, 24h change, and 7-day high/low range.`,
       },
       {
-        label: `Latest ${sym} news & catalysts`,
-        prompt: `Search recent off-chain news, protocol updates, or catalysts affecting ${sym}.`,
+        label: newsChain ? `Latest ${newsChain} & crypto news` : 'Latest crypto market news',
+        prompt: newsChain
+          ? `Search the latest crypto market news and catalysts relevant to ${newsChain} and ${sym}.`
+          : `Search the latest crypto market news and catalysts affecting ${sym}.`,
       },
     ],
     baseSeed,
