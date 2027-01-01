@@ -268,7 +268,7 @@ describe('portfolio server tools (8 Dual-Output tools)', () => {
       data: { cardType: 'wallet-summary' },
     });
 
-    // 2. inspect_holdings (chain + minUsd + kind + asOf)
+    // 2. inspect_holdings (chain + minUsd + kind + asOf + kind-specific card titles)
     const holdings = (await tools.inspect_holdings.execute!(
       { chain: 'base', minUsd: 500, kind: 'tokens', merge: true, limit: 10 },
       execOpts,
@@ -280,7 +280,29 @@ describe('portfolio server tools (8 Dual-Output tools)', () => {
     expect(holdings.failedChains).toEqual([]);
     expect(emitted.filter((e) => e.type === 'data-ui-card').at(-1)).toMatchObject({
       type: 'data-ui-card',
-      data: { cardType: 'holdings-list' },
+      data: { cardType: 'holdings-list', title: 'Tokens on Base' },
+    });
+
+    // inspect_holdings kind="positions" titles card "DeFi Positions" (and chain-scoped variant) instead of "Holdings Breakdown"
+    await tools.inspect_holdings.execute!({ kind: 'positions' }, execOpts);
+    expect(emitted.filter((e) => e.type === 'data-ui-card').at(-1)).toMatchObject({
+      type: 'data-ui-card',
+      data: { cardType: 'holdings-list', title: 'DeFi Positions' },
+    });
+    await tools.inspect_holdings.execute!({ kind: 'positions', chain: 'eth' }, execOpts);
+    expect(emitted.filter((e) => e.type === 'data-ui-card').at(-1)).toMatchObject({
+      type: 'data-ui-card',
+      data: { cardType: 'holdings-list', title: 'DeFi Positions on Ethereum' },
+    });
+    await tools.inspect_holdings.execute!({ kind: 'tokens' }, execOpts);
+    expect(emitted.filter((e) => e.type === 'data-ui-card').at(-1)).toMatchObject({
+      type: 'data-ui-card',
+      data: { cardType: 'holdings-list', title: 'Token Holdings' },
+    });
+    await tools.inspect_holdings.execute!({}, execOpts);
+    expect(emitted.filter((e) => e.type === 'data-ui-card').at(-1)).toMatchObject({
+      type: 'data-ui-card',
+      data: { cardType: 'holdings-list', title: 'Holdings Breakdown' },
     });
 
     // 3. analyze_defi_risks (including asOf, liquidationBufferPct, failedChains, and chain-scoped debt isolation)

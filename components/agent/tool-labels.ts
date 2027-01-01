@@ -230,49 +230,130 @@ export function formatToolStep(part: {
     const tokCount = Array.isArray(outRec?.tokens) ? outRec.tokens.length : null;
     const posCount = Array.isArray(outRec?.positions) ? outRec.positions.length : null;
 
+    const symLabel = sym ? formatQueryTarget(sym) : null;
+    const chainLabel = chain ? formatChainName(chain) : null;
+    const walletLabel = wallet ? formatQueryTarget(wallet) : null;
+    const isPositions = kind === 'positions';
+    const isTokensOnly = kind === 'tokens' && filter !== 'unpriced' && filter !== 'dust';
+
     const qualifierParts: string[] = [];
     if (filter === 'unpriced') qualifierParts.push('unpriced');
     else if (filter === 'dust') qualifierParts.push('dust');
-    if (sym) qualifierParts.push(formatQueryTarget(sym));
-    if (chain) qualifierParts.push(formatChainName(chain));
-    if (wallet) qualifierParts.push(formatQueryTarget(wallet));
+    if (symLabel) qualifierParts.push(symLabel);
+    if (chainLabel) qualifierParts.push(chainLabel);
+    if (walletLabel) qualifierParts.push(walletLabel);
     const qualifier = qualifierParts.length > 0 ? qualifierParts.join(' · ') : null;
 
     let railDetail: string | undefined;
     if (tokCount !== null || posCount !== null) {
       const counts: string[] = [];
-      if (tokCount !== null && kind !== 'positions') counts.push(`${tokCount} ${tokCount === 1 ? 'token' : 'tokens'}`);
-      if (posCount !== null && kind !== 'tokens' && posCount > 0) {
+      if (tokCount !== null && !isPositions) {
+        counts.push(`${tokCount} ${tokCount === 1 ? 'token' : 'tokens'}`);
+      }
+      if (posCount !== null && kind !== 'tokens' && (posCount > 0 || isPositions)) {
         counts.push(`${posCount} ${posCount === 1 ? 'position' : 'positions'}`);
       }
-      railDetail = counts.join(' · ') || 'No matching holdings';
+      const countsText =
+        counts.join(' · ') || (isPositions ? 'No DeFi positions' : 'No matching holdings');
+      const detailParts: string[] = [];
+      if (walletLabel) detailParts.push(walletLabel);
+      // Include chain in railDetail when symbol already occupies railTitle.
+      if (chainLabel && symLabel) detailParts.push(chainLabel);
+      detailParts.push(countsText);
+      railDetail = detailParts.join(' · ');
     } else if (qualifier) {
       railDetail = qualifier;
     } else {
-      railDetail = 'Balances & DeFi details';
+      railDetail = isPositions
+        ? 'Collateral, debt & health'
+        : isTokensOnly
+          ? 'Token balances & values'
+          : 'Balances & DeFi details';
     }
 
-    const shortSubject =
-      filter === 'unpriced'
-        ? 'unpriced tokens'
-        : filter === 'dust'
-          ? 'dust tokens'
-          : sym
-            ? `${formatQueryTarget(sym)} holdings`
-            : chain
-              ? `${formatChainName(chain)} holdings`
-              : 'wallet holdings';
+    let railTitle: string;
+    let shortSubject: string;
+    if (filter === 'unpriced') {
+      railTitle = chainLabel ? `${chainLabel} unpriced tokens` : 'Unpriced tokens';
+      shortSubject = chainLabel ? `${chainLabel} unpriced tokens` : 'unpriced tokens';
+    } else if (filter === 'dust') {
+      railTitle = chainLabel ? `${chainLabel} dust tokens` : 'Dust tokens';
+      shortSubject = chainLabel ? `${chainLabel} dust tokens` : 'dust tokens';
+    } else if (isPositions) {
+      railTitle = symLabel
+        ? `${symLabel} positions`
+        : chainLabel
+          ? `${chainLabel} DeFi positions`
+          : 'DeFi positions';
+      shortSubject = symLabel
+        ? `${symLabel} positions`
+        : chainLabel
+          ? `${chainLabel} DeFi positions`
+          : 'DeFi positions';
+    } else if (isTokensOnly) {
+      railTitle = symLabel
+        ? `${symLabel} tokens`
+        : chainLabel
+          ? `${chainLabel} tokens`
+          : 'Token holdings';
+      shortSubject = symLabel
+        ? `${symLabel} tokens`
+        : chainLabel
+          ? `${chainLabel} tokens`
+          : 'token holdings';
+    } else {
+      railTitle = symLabel
+        ? `${symLabel} holdings`
+        : chainLabel
+          ? `${chainLabel} holdings`
+          : 'Holdings';
+      shortSubject = symLabel
+        ? `${symLabel} holdings`
+        : chainLabel
+          ? `${chainLabel} holdings`
+          : 'wallet holdings';
+    }
+
+    const doneLabel = isPositions
+      ? qualifier
+        ? `DeFi positions · ${qualifier}`
+        : 'DeFi positions'
+      : isTokensOnly
+        ? qualifier
+          ? `Token holdings · ${qualifier}`
+          : 'Token holdings'
+        : qualifier
+          ? `Holdings · ${qualifier}`
+          : 'Wallet holdings';
+
+    const shortLabel = isPositions
+      ? symLabel
+        ? `DeFi positions (${symLabel})`
+        : chainLabel
+          ? `DeFi positions (${chainLabel})`
+          : 'DeFi positions'
+      : isTokensOnly
+        ? symLabel
+          ? `Token holdings (${symLabel})`
+          : chainLabel
+            ? `Token holdings (${chainLabel})`
+            : 'Token holdings'
+        : symLabel
+          ? `Holdings (${symLabel})`
+          : chainLabel
+            ? `Holdings (${chainLabel})`
+            : 'Wallet holdings';
 
     return {
       id: part.id,
       kind: 'data',
       status,
       runningLabel: `Inspecting ${shortSubject}…`,
-      doneLabel: qualifier ? `Holdings · ${qualifier}` : 'Wallet holdings',
+      doneLabel,
       triggerDoneLabel: `Checked ${shortSubject}`,
-      railTitle: sym ? `${formatQueryTarget(sym)} holdings` : filter === 'unpriced' ? 'Unpriced tokens' : filter === 'dust' ? 'Dust tokens' : 'Holdings',
-      railDetail: chain && sym ? `${formatChainName(chain)} · ${railDetail}` : railDetail,
-      shortLabel: sym ? `Holdings (${formatQueryTarget(sym)})` : 'Wallet holdings',
+      railTitle,
+      railDetail,
+      shortLabel,
       durationText,
       errorDetail,
     };
@@ -307,31 +388,44 @@ export function formatToolStep(part: {
   if (name === 'analyze_defi_risks') {
     const wallet = readInputString(safeInput, 'wallet');
     const chain = readInputString(safeInput, 'chain');
+    const walletLabel = wallet ? formatQueryTarget(wallet) : null;
+    const chainLabel = chain ? formatChainName(chain) : null;
     const critical = readOutputNumber(part.output, 'criticalCount');
     const low = readOutputNumber(part.output, 'lowHealthCount');
-    const scopeParts = [
-      wallet ? formatQueryTarget(wallet) : null,
-      chain ? formatChainName(chain) : null,
-    ].filter(Boolean);
-    const railDetail =
+    const scopeParts = [walletLabel, chainLabel].filter((v): v is string => Boolean(v));
+    const statusSummary =
       critical !== null && low !== null
         ? critical > 0 || low > 0
           ? `${critical} critical · ${low} low HF`
           : 'Concentration & debt checked'
-        : scopeParts.length > 0
-          ? scopeParts.join(' · ')
-          : 'Debt, health factors & concentration';
+        : null;
+    const railDetail = statusSummary
+      ? walletLabel
+        ? `${walletLabel} · ${statusSummary}`
+        : statusSummary
+      : scopeParts.length > 0
+        ? scopeParts.join(' · ')
+        : 'Debt, health factors & concentration';
 
     return {
       id: part.id,
       kind: 'data',
       status,
-      runningLabel: chain
-        ? `Analyzing ${formatChainName(chain)} DeFi risks…`
-        : 'Analyzing DeFi & concentration risks…',
-      doneLabel: scopeParts.length > 0 ? `DeFi risks · ${scopeParts.join(' · ')}` : 'DeFi & concentration risks',
-      triggerDoneLabel: chain ? `Checked ${formatChainName(chain)} DeFi risks` : 'Checked DeFi & concentration risks',
-      railTitle: 'DeFi & concentration risks',
+      runningLabel: chainLabel
+        ? `Analyzing ${chainLabel} DeFi risks…`
+        : walletLabel
+          ? `Analyzing ${walletLabel} DeFi risks…`
+          : 'Analyzing DeFi & concentration risks…',
+      doneLabel:
+        scopeParts.length > 0
+          ? `DeFi risks · ${scopeParts.join(' · ')}`
+          : 'DeFi & concentration risks',
+      triggerDoneLabel: chainLabel
+        ? `Checked ${chainLabel} DeFi risks`
+        : walletLabel
+          ? `Checked ${walletLabel} DeFi risks`
+          : 'Checked DeFi & concentration risks',
+      railTitle: chainLabel ? `${chainLabel} DeFi risks` : 'DeFi & concentration risks',
       railDetail,
       shortLabel: 'Risk analysis',
       durationText,
@@ -341,24 +435,27 @@ export function formatToolStep(part: {
 
   if (name === 'get_value_history') {
     const wallet = readInputString(safeInput, 'wallet');
+    const walletLabel = wallet ? formatQueryTarget(wallet) : null;
     const pts = readOutputNumber(part.output, 'pointsCount');
     const railDetail =
       pts !== null
         ? `${pts} points · 4h cadence`
-        : wallet
-          ? `${formatQueryTarget(wallet)} · 4h cadence`
+        : walletLabel
+          ? `${walletLabel} · 4h cadence`
           : '4h historical valuation';
 
     return {
       id: part.id,
       kind: 'data',
       status,
-      runningLabel: wallet
-        ? `Reading ${formatQueryTarget(wallet)} 7-day trend…`
+      runningLabel: walletLabel
+        ? `Reading ${walletLabel} 7-day trend…`
         : 'Reading 7-day value trend…',
-      doneLabel: wallet ? `7-day trend · ${formatQueryTarget(wallet)}` : '7-day value trend',
-      triggerDoneLabel: 'Checked 7-day value trend',
-      railTitle: '7-day value trend',
+      doneLabel: walletLabel ? `7-day trend · ${walletLabel}` : '7-day value trend',
+      triggerDoneLabel: walletLabel
+        ? `Checked ${walletLabel} 7-day trend`
+        : 'Checked 7-day value trend',
+      railTitle: walletLabel ? `${walletLabel} 7-day trend` : '7-day value trend',
       railDetail,
       shortLabel: '7-day trend',
       durationText,
@@ -422,7 +519,10 @@ export function formatToolStep(part: {
   }
 
   if (name === 'get_recent_transfers') {
+    const wallet = readInputString(safeInput, 'wallet');
+    const walletLabel = wallet ? formatQueryTarget(wallet) : null;
     const chain = readInputString(safeInput, 'chain');
+    const includeUnverified = asRecord(safeInput)?.includeUnverified === true;
     const outChains = readStringArray(part.output, 'chains');
     const count = readOutputNumber(part.output, 'count');
     const chainDisplay = chain
@@ -432,12 +532,11 @@ export function formatToolStep(part: {
         : outChains.length > 1
           ? outChains.map(formatChainName).join(', ')
           : null;
-    const railDetail =
-      chainDisplay && count !== null
-        ? `${chainDisplay} · ${count} ${count === 1 ? 'tx' : 'txs'}`
-        : count !== null
-          ? `${count} ${count === 1 ? 'tx' : 'txs'}`
-          : chainDisplay ?? 'Top active chains';
+    const detailParts: string[] = [];
+    if (chainDisplay) detailParts.push(chainDisplay);
+    if (count !== null) detailParts.push(`${count} ${count === 1 ? 'tx' : 'txs'}`);
+    if (includeUnverified) detailParts.push('incl. unverified');
+    const railDetail = detailParts.join(' · ') || 'Top active chains';
 
     return {
       id: part.id,
@@ -446,7 +545,7 @@ export function formatToolStep(part: {
       runningLabel: chainDisplay ? `Fetching ${chainDisplay} transfers…` : 'Fetching recent transfers…',
       doneLabel: chainDisplay ? `Recent transfers · ${chainDisplay}` : 'Recent transfers',
       triggerDoneLabel: chainDisplay ? `Checked ${chainDisplay} transfers` : 'Checked recent transfers',
-      railTitle: 'Recent transfers',
+      railTitle: walletLabel ? `${walletLabel} transfers` : 'Recent transfers',
       railDetail,
       shortLabel: chainDisplay ? `Transfers (${chainDisplay})` : 'Recent transfers',
       durationText,
@@ -697,53 +796,119 @@ export function summarizeToolRun(steps: readonly FormattedToolStep[]): ToolRunSu
   };
 }
 
-function holdingsCardFingerprint(payload: unknown): string | null {
+function extractHoldingsKeySet(payload: unknown): Set<string> | null {
   const rec = asRecord(payload);
   if (!rec) return null;
-  const extractKeys = (list: unknown): string[] => {
-    if (!Array.isArray(list)) return [];
-    const keys: string[] = [];
+  const keys = new Set<string>();
+  for (const field of ['tokens', 'positions', 'items'] as const) {
+    const list = rec[field];
+    if (!Array.isArray(list)) continue;
     for (const item of list) {
       const itemRec = asRecord(item);
       if (itemRec && typeof itemRec.key === 'string' && itemRec.key.trim()) {
-        keys.push(itemRec.key.trim());
+        keys.add(itemRec.key.trim());
       }
     }
-    return keys;
-  };
-  const keys = [
-    ...extractKeys(rec.tokens),
-    ...extractKeys(rec.positions),
-    ...extractKeys(rec.items),
-  ];
-  return keys.length > 0 ? keys.join('|') : null;
+  }
+  return keys.size > 0 ? keys : null;
+}
+
+function isKeySubset(candidate: ReadonlySet<string>, container: ReadonlySet<string>): boolean {
+  if (candidate.size > container.size) return false;
+  for (const key of candidate) {
+    if (!container.has(key)) return false;
+  }
+  return true;
+}
+
+function isSameHoldingsScope(a: AgentCardPart, b: AgentCardPart): boolean {
+  const addrA = readOutputString(a.payload, 'address')?.toLowerCase() ?? null;
+  const addrB = readOutputString(b.payload, 'address')?.toLowerCase() ?? null;
+  return !addrA || !addrB || addrA === addrB;
 }
 
 // Deduplicate repeated cards in one assistant turn:
-// 1. For holdings-list cards with identical ordered item keys (e.g. "all" and "dust" returning the exact same rows), keep only the first card.
+// 1. For same-wallet holdings-list cards, drop redundant subset/equal cards so a narrower call
+//    (e.g. kind="positions") never duplicates or clobbers a richer superset card, and replace any
+//    earlier subset card(s) when a later strict superset card arrives.
 // 2. Otherwise keep the latest emission for identical (cardType, title) pairs.
 export function dedupeCards<T extends AgentCardPart>(cards: readonly T[]): T[] {
-  const seenByTitle = new Map<string, number>();
-  const seenHoldingsFingerprints = new Set<string>();
-  const out: T[] = [];
+  interface KeptEntry {
+    card: T;
+    holdingsKeys: Set<string> | null;
+  }
+
+  const kept: KeptEntry[] = [];
+
   for (const card of cards) {
     if (card.cardType === 'holdings-list') {
-      const fp = holdingsCardFingerprint(card.payload);
-      if (fp) {
-        if (seenHoldingsFingerprints.has(fp)) {
+      const incomingKeys = extractHoldingsKeySet(card.payload);
+
+      if (incomingKeys) {
+        const coveredByExisting = kept.some(
+          (entry) =>
+            entry.card.cardType === 'holdings-list' &&
+            entry.holdingsKeys !== null &&
+            isSameHoldingsScope(entry.card, card) &&
+            isKeySubset(incomingKeys, entry.holdingsKeys),
+        );
+        if (coveredByExisting) {
           continue;
         }
-        seenHoldingsFingerprints.add(fp);
+
+        // Replace earlier subset card(s) in-place with the richer strict superset card.
+        let replacedAt = -1;
+        for (let i = 0; i < kept.length; i += 1) {
+          const entry = kept[i];
+          if (
+            entry.card.cardType === 'holdings-list' &&
+            entry.holdingsKeys !== null &&
+            isSameHoldingsScope(entry.card, card) &&
+            isKeySubset(entry.holdingsKeys, incomingKeys)
+          ) {
+            if (replacedAt === -1) {
+              kept[i] = { card, holdingsKeys: incomingKeys };
+              replacedAt = i;
+            } else {
+              kept.splice(i, 1);
+              i -= 1;
+            }
+          }
+        }
+        if (replacedAt !== -1) {
+          continue;
+        }
       }
+
+      const sameTitleIdx = kept.findIndex(
+        (entry) =>
+          entry.card.cardType === card.cardType &&
+          (entry.card.title ?? '') === (card.title ?? '') &&
+          isSameHoldingsScope(entry.card, card),
+      );
+      if (sameTitleIdx !== -1) {
+        // Never overwrite a non-empty holdings-list card with an empty one sharing the same title.
+        if (!incomingKeys && kept[sameTitleIdx].holdingsKeys !== null) {
+          continue;
+        }
+        kept[sameTitleIdx] = { card, holdingsKeys: incomingKeys };
+      } else {
+        kept.push({ card, holdingsKeys: incomingKeys });
+      }
+      continue;
     }
-    const key = `${card.cardType}::${card.title ?? ''}`;
-    const existingIdx = seenByTitle.get(key);
-    if (existingIdx !== undefined) {
-      out[existingIdx] = card;
+
+    const existingIdx = kept.findIndex(
+      (entry) =>
+        entry.card.cardType === card.cardType &&
+        (entry.card.title ?? '') === (card.title ?? ''),
+    );
+    if (existingIdx !== -1) {
+      kept[existingIdx] = { card, holdingsKeys: null };
     } else {
-      seenByTitle.set(key, out.length);
-      out.push(card);
+      kept.push({ card, holdingsKeys: null });
     }
   }
-  return out;
+
+  return kept.map((entry) => entry.card);
 }
