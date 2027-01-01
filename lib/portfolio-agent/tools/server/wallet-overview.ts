@@ -25,7 +25,7 @@ export const walletOverviewTool = defineServerTool<
   execute: async (input, ctx) => {
     const target = input.wallet ?? ctx.pageContext?.wallet?.address;
     if (!target) {
-      return { llmView: { error: 'No wallet specified and no active wallet in page context.' } };
+      return { llmView: { error: 'No wallet specified and no inspected wallet in page context.' } };
     }
 
     const route = await resolveWalletRoute(target);

@@ -9,7 +9,14 @@ export const WalletParamSchema = z
   .min(1)
   .max(100)
   .optional()
-  .describe('EVM address or ENS name; omit to use the active page wallet.');
+  .describe('Public EVM address or ENS name; omit to use the currently inspected page wallet.');
+
+export const ChainParamSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(24)
+  .optional();
 
 const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F-\u009F]+/g;
 const BIDI_CONTROL_RE = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]+/g;

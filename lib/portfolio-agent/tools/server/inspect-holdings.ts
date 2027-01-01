@@ -6,11 +6,11 @@ import { getPortfolio } from '@/lib/fetch-portfolio';
 import { groupTokens } from '@/lib/portfolio';
 import { resolveWalletRoute, withRouteName } from '@/lib/wallet-route';
 import type { PortfolioPageContext } from '../../context';
-import { WalletParamSchema, sanitizeSymbol, sanitizeUntrustedLabel } from './shared';
+import { ChainParamSchema, WalletParamSchema, sanitizeSymbol, sanitizeUntrustedLabel } from './shared';
 
 const inputSchema = z.object({
   wallet: WalletParamSchema,
-  chain: z.string().trim().min(1).optional().describe('Filter to a single chain id such as eth, base, arb.'),
+  chain: ChainParamSchema.describe('Filter to a single chain id such as eth, base, arb.'),
   symbol: z
     .string()
     .trim()

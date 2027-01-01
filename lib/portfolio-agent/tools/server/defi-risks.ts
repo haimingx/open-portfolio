@@ -6,11 +6,11 @@ import { getPortfolio } from '@/lib/fetch-portfolio';
 import { analyzePortfolioRisks, groupTokens, healthLevel } from '@/lib/portfolio';
 import { resolveWalletRoute, withRouteName } from '@/lib/wallet-route';
 import type { PortfolioPageContext } from '../../context';
-import { WalletParamSchema, sanitizeSymbol, sanitizeUntrustedLabel } from './shared';
+import { ChainParamSchema, WalletParamSchema, sanitizeSymbol, sanitizeUntrustedLabel } from './shared';
 
 const inputSchema = z.object({
   wallet: WalletParamSchema,
-  chain: z.string().trim().min(1).optional().describe('Optional chain id filter (e.g. eth, base, arb).'),
+  chain: ChainParamSchema.describe('Optional chain id filter (e.g. eth, base, arb).'),
 });
 
 export const defiRisksTool = defineServerTool<

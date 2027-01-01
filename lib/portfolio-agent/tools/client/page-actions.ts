@@ -15,9 +15,9 @@ const WalletSegmentSchema = z
 export const uiFilterChainTool = defineClientTool({
   name: 'ui_filter_chain',
   description:
-    'Filters the active wallet page to a specific chain id, "other" for folded small chains, or null to show all chains. Contextual highlight ONLY for the active page wallet — never call when inspecting a different wallet.',
+    'Filters the currently inspected wallet page to a specific chain id, "other" for folded small chains, or null to show all chains. Contextual highlight ONLY for the currently inspected wallet page — never call when inspecting a different wallet.',
   inputSchema: z.object({
-    chain: z.string().trim().min(1).nullable(),
+    chain: z.string().trim().min(1).max(32).nullable(),
   }),
   mode: 'fire-and-forget',
   summarizeForLlm: ({ chain }) =>
@@ -51,10 +51,10 @@ export const uiToggleSectionsTool = defineClientTool({
 export const uiFocusItemTool = defineClientTool({
   name: 'ui_focus_item',
   description:
-    'Expands, scrolls to, and highlights a specific token or DeFi position row on the active wallet page using its key ("<chain>:<tokenId>" or "<chain>:<poolId>"). Only use for items belonging to the active page wallet.',
+    'Expands, scrolls to, and highlights a specific token or DeFi position row on the currently inspected wallet page using its key ("<chain>:<tokenId>" or "<chain>:<poolId>"). Only use for items on the currently inspected wallet page.',
   inputSchema: z.object({
     kind: z.enum(['token', 'position']),
-    key: z.string().trim().min(1),
+    key: z.string().trim().min(1).max(120),
   }),
   mode: 'fire-and-forget',
   summarizeForLlm: ({ kind, key }) => `Focused ${kind} "${key}" on the page.`,

@@ -18,7 +18,7 @@ import { getPortfolio } from '@/lib/fetch-portfolio';
 import { groupTokens } from '@/lib/portfolio';
 import { getChains } from '@/lib/reference';
 import type { PortfolioPageContext } from '../../context';
-import { sanitizeSymbol, sanitizeUntrustedLabel } from './shared';
+import { ChainParamSchema, sanitizeSymbol, sanitizeUntrustedLabel } from './shared';
 
 const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 
@@ -120,13 +120,9 @@ const inputSchema = z.object({
     .min(1)
     .max(80)
     .describe('Token symbol (e.g. ETH, BTC, SOL, USDC, UNI) or 0x contract address'),
-  chain: z
-    .string()
-    .trim()
-    .min(1)
-    .max(24)
-    .optional()
-    .describe('Optional chain id (e.g. eth, arb, base, bsc, op, matic) when querying a contract or chain-specific token'),
+  chain: ChainParamSchema.describe(
+    'Optional chain id (e.g. eth, arb, base, bsc, op, matic) when querying a contract or chain-specific token',
+  ),
   includeHistory: z
     .boolean()
     .optional()
@@ -161,6 +157,23 @@ export interface TokenPricePayload {
     points: Array<{ time: string; close: number }>;
   };
   walletHolding?: WalletHoldingSnippet | null;
+}
+
+function toTokenPriceLlmView(payload: TokenPricePayload): Record<string, unknown> {
+  const { logoUrl: _logoUrl, history7d, ...rest } = payload;
+  void _logoUrl;
+  return {
+    ...rest,
+    ...(history7d
+      ? {
+          history7d: {
+            highUsd: history7d.highUsd,
+            lowUsd: history7d.lowUsd,
+            volume24h: history7d.volume24h,
+          },
+        }
+      : {}),
+  };
 }
 
 function summarizeKlines(klines: CexDailyKline[]): TokenPricePayload['history7d'] | undefined {
@@ -356,13 +369,7 @@ export const tokenPriceTool = defineServerTool<
       };
 
       return {
-        llmView: {
-          ...payload,
-          logoUrl: undefined,
-          history7d: history7d
-            ? { highUsd: history7d.highUsd, lowUsd: history7d.lowUsd, volume24h: history7d.volume24h }
-            : undefined,
-        },
+        llmView: toTokenPriceLlmView(payload),
         uiCard: {
           type: 'token-price',
           title: `${symbol} Price`,
@@ -459,17 +466,7 @@ export const tokenPriceTool = defineServerTool<
         };
 
         return {
-          llmView: {
-            ...payload,
-            logoUrl: undefined,
-            history7d: history7d
-              ? {
-                  highUsd: history7d.highUsd,
-                  lowUsd: history7d.lowUsd,
-                  volume24h: history7d.volume24h,
-                }
-              : undefined,
-          },
+          llmView: toTokenPriceLlmView(payload),
           uiCard: {
             type: 'token-price',
             title: `${symbol} Price`,
@@ -524,17 +521,7 @@ export const tokenPriceTool = defineServerTool<
     };
 
     return {
-      llmView: {
-        ...payload,
-        logoUrl: undefined,
-        history7d: history7d
-          ? {
-              highUsd: history7d.highUsd,
-              lowUsd: history7d.lowUsd,
-              volume24h: history7d.volume24h,
-            }
-          : undefined,
-      },
+      llmView: toTokenPriceLlmView(payload),
       uiCard: {
         type: 'token-price',
         title: `${symbol} Price`,

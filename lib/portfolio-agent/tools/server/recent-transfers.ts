@@ -15,7 +15,7 @@ import { smallAmountParts } from '@/lib/format';
 import { getChains } from '@/lib/reference';
 import { resolveWalletRoute } from '@/lib/wallet-route';
 import type { PortfolioPageContext } from '../../context';
-import { WalletParamSchema, sanitizeSymbol, sanitizeUntrustedLabel } from './shared';
+import { ChainParamSchema, WalletParamSchema, sanitizeSymbol, sanitizeUntrustedLabel } from './shared';
 
 const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 const RAW_INTEGER_RE = /^\d{10,}$/;
@@ -23,12 +23,9 @@ const MIN_MEANINGFUL_USD = 0.01;
 
 const inputSchema = z.object({
   wallet: WalletParamSchema,
-  chain: z
-    .string()
-    .trim()
-    .min(1)
-    .optional()
-    .describe('Optional chain id such as eth, base, arb. Omit to auto-query the wallet’s top 2–3 active chains.'),
+  chain: ChainParamSchema.describe(
+    'Optional chain id such as eth, base, arb. Omit to auto-query the wallet’s top 2–3 active chains.',
+  ),
   limit: z.number().int().min(1).max(15).default(10),
   includeUnverified: z
     .boolean()
