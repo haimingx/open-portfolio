@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { COUNTED_RULE } from '@/lib/constants';
+import { COUNTED_RULE, NATIVE_ID } from '@/lib/constants';
+import type { TokenHolding } from '@/lib/types';
 import {
   PortfolioPageContextSchema,
   buildPortfolioSystemPrompt,
@@ -7,8 +8,10 @@ import {
   formatUtcDateAnchor,
   formatUtcDateLine,
   getSuggestedPrompts,
+  isStablecoinSymbol,
   parseUtcDateMs,
   scopeKeyForContext,
+  selectMarketPromptToken,
 } from './context';
 
 describe('portfolio-agent context', () => {
@@ -162,7 +165,7 @@ describe('portfolio-agent context', () => {
         tokenCount: 4,
         positionCount: 1,
         debtUsd: 500,
-        topTokenSymbol: 'USDC',
+        topTokenSymbol: 'ARB',
       },
     };
     const walletPrompts = getSuggestedPrompts(baseWalletCtx, 0);
@@ -175,27 +178,54 @@ describe('portfolio-agent context', () => {
     expect(walletPrompts[2].prompt).toMatch(/7-day/i);
     // Slot 4 compares with a curated peer
     expect(walletPrompts[3].label).toMatch(/^Compare with [a-z0-9.]+\.eth$/);
-    // Slot 5 anchors to topTokenSymbol
-    expect(walletPrompts[4].label).toContain('USDC');
+    // Slot 5 covers live token price or chain-anchored crypto news (never raw obscure ticker news)
+    const slot5Pair = [walletPrompts[4], getSuggestedPrompts(baseWalletCtx, 1)[4]];
+    expect(slot5Pair.some((s) => s.label === 'ARB price & 7d range')).toBe(true);
+    expect(slot5Pair.some((s) => s.label === 'Latest Base & crypto news')).toBe(true);
+    const newsVariant = slot5Pair.find((s) => s.label.startsWith('Latest '))!;
+    expect(newsVariant.prompt).toContain('Base');
+    expect(newsVariant.prompt).toContain('ARB');
 
     // Deterministic for identical (wallet, nonce)
     expect(getSuggestedPrompts(baseWalletCtx, 0)).toEqual(walletPrompts);
 
-    // Incrementing nonce (+ New chat) rotates Slot 4 peer while preserving 5-slot order
+    // Incrementing nonce (+ New chat) rotates Slot 4 peer and Slot 5 variant while preserving 5-slot order
     const rotated = getSuggestedPrompts(baseWalletCtx, 1);
     expect(rotated).toHaveLength(5);
     expect(rotated[3].label).not.toBe(walletPrompts[3].label);
     expect(rotated[4].label).not.toBe(walletPrompts[4].label);
 
-    // Zero-debt wallet uses concentration/dust in Slot 2 and ETH fallback in Slot 5
-    const debtFree = getSuggestedPrompts({
-      pageType: 'wallet',
+    // Zero-debt wallet uses concentration/dust in Slot 2 and ETH / generic crypto news fallbacks in Slot 5
+    const debtFreeCtx = {
+      pageType: 'wallet' as const,
       wallet: { address: '0x0000000000000000000000000000000000000002' },
       summary: { totalUsd: 5000, chainCount: 2, tokenCount: 3, positionCount: 0, debtUsd: 0 },
-    });
+    };
+    const debtFree = getSuggestedPrompts(debtFreeCtx, 0);
     expect(debtFree).toHaveLength(5);
     expect(debtFree[1].label).toMatch(/concentration|dust/i);
-    expect(debtFree[4].label).toContain('ETH');
+    const debtFreeSlot5Pair = [debtFree[4], getSuggestedPrompts(debtFreeCtx, 1)[4]];
+    expect(debtFreeSlot5Pair.some((s) => s.label === 'ETH price & 7d range')).toBe(true);
+    expect(debtFreeSlot5Pair.some((s) => s.label === 'Latest crypto market news')).toBe(true);
+
+    // Passing a stablecoin directly in summary.topTokenSymbol falls back safely to ETH
+    const stableCtx = {
+      pageType: 'wallet' as const,
+      wallet: { address: '0x0000000000000000000000000000000000000003' },
+      availableChains: [{ id: 'eth', name: 'Ethereum', sharePct: 100 }],
+      summary: {
+        totalUsd: 100_000,
+        chainCount: 1,
+        tokenCount: 2,
+        positionCount: 0,
+        debtUsd: 0,
+        topTokenSymbol: 'USDC',
+      },
+    };
+    const stablePair = [getSuggestedPrompts(stableCtx, 0)[4], getSuggestedPrompts(stableCtx, 1)[4]];
+    expect(stablePair.some((s) => s.label === 'ETH price & 7d range')).toBe(true);
+    expect(stablePair.some((s) => s.label === 'Latest Ethereum & crypto news')).toBe(true);
+    expect(stablePair.every((s) => !s.label.includes('USDC'))).toBe(true);
 
     // vitalik.eth (matched by ENS or known address) NEVER suggests "Compare with vitalik.eth"
     for (let n = 0; n < 10; n += 1) {
@@ -260,5 +290,83 @@ describe('portfolio-agent context', () => {
     expect(parseUtcDateMs('not-a-date')).toBeNull();
     expect(parseUtcDateMs('')).toBeNull();
     expect(parseUtcDateMs(null)).toBeNull();
+  });
+
+  it('selects clean market prompt tokens while excluding stablecoins and deprioritizing sub-cent airdrops', () => {
+    const token = (overrides: Partial<TokenHolding> & Pick<TokenHolding, 'symbol'>): TokenHolding => ({
+      chain: 'eth',
+      tokenId: `0x${overrides.symbol.toLowerCase()}`,
+      amount: 100,
+      price: 10,
+      value: 1000,
+      logoUrl: null,
+      ...overrides,
+    });
+
+    // Stablecoin helper catches canonical and bridged symbols cleanly
+    expect(isStablecoinSymbol('USDC')).toBe(true);
+    expect(isStablecoinSymbol('usdc.e')).toBe(true);
+    expect(isStablecoinSymbol('USDT')).toBe(true);
+    expect(isStablecoinSymbol('USD₮0')).toBe(true);
+    expect(isStablecoinSymbol('DAI')).toBe(true);
+    expect(isStablecoinSymbol('EURC')).toBe(true);
+    expect(isStablecoinSymbol('ETH')).toBe(false);
+    expect(isStablecoinSymbol('ARB')).toBe(false);
+
+    // Stablecoin whale (USDC + USDT + ETH) selects ETH, never USDC/USDT
+    expect(
+      selectMarketPromptToken([
+        token({ symbol: 'USDC', amount: 50_000_000, price: 1, value: 50_000_000 }),
+        token({ symbol: 'USDT', amount: 30_000_000, price: 1, value: 30_000_000 }),
+        token({ symbol: 'ETH', tokenId: NATIVE_ID, amount: 300, price: 1600, value: 480_000 }),
+      ]),
+    ).toBe('ETH');
+
+    // Airdrop-heavy wallet (vitalik.eth-like: sub-cent WHITE & MOODENG, fragmented ERC-20s, multi-chain native ETH)
+    expect(
+      selectMarketPromptToken([
+        token({ symbol: 'WHITE', amount: 10_000_000_000, price: 0.000028, value: 280_000 }),
+        token({ symbol: 'LIT', amount: 27_000, price: 2.4, value: 64_800 }),
+        token({ symbol: 'MOODENG', amount: 30_000_000_000, price: 0.000002, value: 60_000 }),
+        token({ symbol: 'KNC', chain: 'eth', amount: 600_000, price: 0.086, value: 51_600 }),
+        token({ symbol: 'KNC', chain: 'bsc', amount: 100_000, price: 0.086, value: 8_600 }),
+        token({ symbol: 'ETH', chain: 'eth', tokenId: NATIVE_ID, amount: 6, price: 1600, value: 9_600 }),
+        token({ symbol: 'ETH', chain: 'base', tokenId: NATIVE_ID, amount: 4, price: 1600, value: 6_400 }),
+      ]),
+    ).toBe('ETH');
+
+    // Sub-cent airdrops skipped whenever any regular-priced non-stablecoin exists
+    expect(
+      selectMarketPromptToken([
+        token({ symbol: 'WHITE', amount: 10_000_000_000, price: 0.000028, value: 280_000 }),
+        token({ symbol: 'MOODENG', amount: 30_000_000_000, price: 0.000002, value: 60_000 }),
+        token({ symbol: 'ETH', tokenId: NATIVE_ID, amount: 1, price: 1600, value: 1600 }),
+      ]),
+    ).toBe('ETH');
+
+    // Dominant conviction non-stablecoin holding (e.g. griff.eth ARB or hayden.eth UNI) is preserved
+    expect(
+      selectMarketPromptToken([
+        token({ symbol: 'ARB', chain: 'arb', amount: 207_000, price: 0.094, value: 19_458 }),
+        token({ symbol: 'USDC', chain: 'eth', amount: 3_700, price: 1, value: 3_700 }),
+        token({ symbol: 'WETH', chain: 'eth', amount: 0.88, price: 1600, value: 1_408 }),
+        token({ symbol: 'ETH', chain: 'arb', tokenId: NATIVE_ID, amount: 0.35, price: 1600, value: 560 }),
+      ]),
+    ).toBe('ARB');
+
+    // Pure-stablecoin, unpriced-only, and empty wallets fall back safely to ETH
+    expect(
+      selectMarketPromptToken([
+        token({ symbol: 'USDC', amount: 10_000, price: 1, value: 10_000 }),
+        token({ symbol: 'DAI', amount: 5_000, price: 1, value: 5_000 }),
+      ]),
+    ).toBe('ETH');
+    expect(
+      selectMarketPromptToken([
+        token({ symbol: 'MYSTERY', amount: 1000, price: null, value: 0 }),
+        token({ symbol: 'ZERO', amount: 1000, price: 0, value: 0 }),
+      ]),
+    ).toBe('ETH');
+    expect(selectMarketPromptToken([])).toBe('ETH');
   });
 });

@@ -4,7 +4,10 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { columnWidth, countChains, formatAmount, formatDay, formatMoney, formatStamp, priceLabel, walletLabel } from '@/lib/format';
 import { pageStyleCss } from '@/lib/page-style';
-import type { PortfolioPageContext } from '@/lib/portfolio-agent/context';
+import {
+  selectMarketPromptToken,
+  type PortfolioPageContext,
+} from '@/lib/portfolio-agent/context';
 import { useScrolled } from '@/lib/use-scrolled';
 import { groupTokens, splitLayers } from '@/lib/portfolio';
 import type { Portfolio } from '@/lib/types';
@@ -147,12 +150,10 @@ export function WalletView({
     name: c.name.slice(0, 40),
     sharePct: Math.min(100, Math.max(0, Number(c.share.toFixed(1)))),
   }));
-  const topTokenRaw = useMemo(() => {
-    const first = groupTokens(portfolio.tokens, true)[0];
-    if (!first) return undefined;
-    const cleaned = first.symbol.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 24);
-    return cleaned || undefined;
-  }, [portfolio.tokens]);
+  const topTokenRaw = useMemo(
+    () => selectMarketPromptToken(portfolio.tokens),
+    [portfolio.tokens],
+  );
 
   const pageContext: PortfolioPageContext = {
     pageType: 'wallet',
