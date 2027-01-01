@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -122,9 +121,8 @@ export function AgentDrawer({
   onConsumePendingPrompt,
   onClose,
   onStreamingChange,
-  widthStyle,
   currentWidth = 360,
-  minWidth = 340,
+  minWidth = 300,
   maxWidth = 880,
   isResizing = false,
   onResizingChange,
@@ -140,7 +138,6 @@ export function AgentDrawer({
   onConsumePendingPrompt: () => void;
   onClose: (options?: { restoreFocus?: boolean }) => void;
   onStreamingChange?: (isStreaming: boolean) => void;
-  widthStyle?: CSSProperties;
   currentWidth?: number;
   minWidth?: number;
   maxWidth?: number;
@@ -435,7 +432,7 @@ export function AgentDrawer({
       let latestWidth: number | null = null;
 
       const onPointerMove = (moveEvent: PointerEvent) => {
-        const nextWidth = window.innerWidth - moveEvent.clientX;
+        const nextWidth = document.documentElement.clientWidth - moveEvent.clientX;
         latestWidth = nextWidth;
         onResizeWidth(nextWidth, false);
       };
@@ -512,7 +509,6 @@ export function AgentDrawer({
         hidden={!open}
         aria-hidden={!open || undefined}
         inert={!open || undefined}
-        style={widthStyle}
         data-resizing={isResizing ? 'true' : undefined}
       >
         <div

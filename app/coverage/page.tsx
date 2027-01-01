@@ -65,12 +65,12 @@ export default async function Coverage({ searchParams }: Props) {
           <div>
             <table>
               <colgroup><col /><col className="c-native" /><col className="c-count" /><col className="c-count" /></colgroup>
-              <thead><tr><th scope="col">Chain</th><th scope="col" className="hide-phone">Native</th><th scope="col">Tokens</th><th scope="col">Protocols</th></tr></thead>
+              <thead><tr><th scope="col">Chain</th><th scope="col" className="col-detail">Native</th><th scope="col">Tokens</th><th scope="col">Protocols</th></tr></thead>
               <tbody>
                 {chains.map((c) => (
                   <tr key={c.id}>
                     <td><span className="asset"><ChainLogo src={c.logoUrl} name={c.name} /><span className="strong">{c.name}</span></span></td>
-                    <td className="hide-phone quiet">{c.nativeSymbol}</td>
+                    <td className="col-detail quiet">{c.nativeSymbol}</td>
                     <td>{count.format(c.tokens)}</td>
                     <td>{c.protocols}</td>
                   </tr>

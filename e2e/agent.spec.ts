@@ -879,9 +879,9 @@ test.describe('Built-in Page Agent', () => {
     await mockAgentEndpoints(page);
 
     const dockedViewports = [
-      { width: 768, height: 900, expectedDefaultWidth: 300, maxClampedWidth: 346 },
-      { width: 960, height: 900, expectedDefaultWidth: 326, maxClampedWidth: 432 },
-      { width: 1024, height: 800, expectedDefaultWidth: 340, maxClampedWidth: 484 },
+      { width: 768, height: 900, expectedDefaultWidth: 300, maxClampedWidth: 328 },
+      { width: 960, height: 900, expectedDefaultWidth: 300, maxClampedWidth: 520 },
+      { width: 1024, height: 800, expectedDefaultWidth: 300, maxClampedWidth: 584 },
       { width: 1440, height: 900, expectedDefaultWidth: 403, maxClampedWidth: 600 },
     ] as const;
 
@@ -912,8 +912,11 @@ test.describe('Built-in Page Agent', () => {
         expect(Math.abs((drawerBox.x + drawerBox.width) - vp.width)).toBeLessThanOrEqual(1);
         expect(Math.abs(drawerBox.height - vp.height)).toBeLessThanOrEqual(1);
 
+        const hostBox = (await page.locator('.agent-host').boundingBox())!;
+        expect(Math.abs(hostBox.width + drawerBox.width - vp.width)).toBeLessThanOrEqual(1.5);
+        expect(hostBox.x + hostBox.width).toBeLessThanOrEqual(drawerBox.x + 0.5);
         const hostPaddingRight = await page.locator('.agent-host').evaluate((el) => parseFloat(getComputedStyle(el).paddingRight));
-        expect(Math.abs(hostPaddingRight - drawerBox.width)).toBeLessThanOrEqual(1.5);
+        expect(hostPaddingRight).toBe(0);
 
         // Single-line 56px TopBar with Logo, Sections, Ask, VS, ThemeToggle, Share 100% visible inside left pane
         const topBarBox = (await page.locator('.top').boundingBox())!;
@@ -955,11 +958,20 @@ test.describe('Built-in Page Agent', () => {
         expect(valueBox.x + valueBox.width).toBeLessThanOrEqual(shareBox.x + 1);
         expect(shareBox.x + shareBox.width).toBeLessThanOrEqual(drawerBox.x + 0.5);
 
-        // Tokens and Positions tables fit cleanly inside the left pane
+        // Tokens and Positions tables fit cleanly inside the left pane with zero cell collision
         for (const sectionName of ['Tokens', 'Positions'] as const) {
-          const lastHeader = page.locator(`section[aria-label="${sectionName}"] th`).last();
+          const lastHeader = page.locator(`section[aria-label="${sectionName}"] th:visible`).last();
           const headerBox = (await lastHeader.boundingBox())!;
           expect(headerBox.x + headerBox.width).toBeLessThanOrEqual(drawerBox.x + 0.5);
+        }
+        const tokenCellBoxes = await page.locator('section[aria-label="Tokens"] tbody tr:first-child td:visible').evaluateAll((cells) =>
+          cells.map((c) => {
+            const r = c.getBoundingClientRect();
+            return { left: r.left, right: r.right };
+          }),
+        );
+        for (let i = 1; i < tokenCellBoxes.length; i += 1) {
+          expect(tokenCellBoxes[i - 1].right).toBeLessThanOrEqual(tokenCellBoxes[i].left + 0.5);
         }
       }).toPass();
 
@@ -1870,13 +1882,9 @@ test.describe('Built-in Page Agent', () => {
     expect(resizedDrawerBox.width).toBeLessThanOrEqual(880);
 
     const hostBox = (await page.locator('.agent-host').boundingBox())!;
-    expect(Math.abs(hostBox.width - 1600)).toBeLessThanOrEqual(1);
-    const hostContentWidth = await page.locator('.agent-host').evaluate((el) => {
-      const s = getComputedStyle(el);
-      return el.getBoundingClientRect().width - parseFloat(s.paddingRight);
-    });
-    expect(hostContentWidth).toBeGreaterThanOrEqual(540);
-    expect(Math.abs(hostContentWidth + resizedDrawerBox.width - 1600)).toBeLessThanOrEqual(1);
+    expect(hostBox.width).toBeGreaterThanOrEqual(440);
+    expect(Math.abs(hostBox.width + resizedDrawerBox.width - 1600)).toBeLessThanOrEqual(1);
+    expect(await page.locator('.agent-host').evaluate((el) => parseFloat(getComputedStyle(el).paddingRight))).toBe(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1600);
 
     // Width persists in localStorage['op-agent-width'] across reload
@@ -1888,28 +1896,34 @@ test.describe('Built-in Page Agent', () => {
     const reloadedBox = (await drawer.boundingBox())!;
     expect(Math.abs(reloadedBox.width - Number(storedWidth))).toBeLessThanOrEqual(2);
 
-    // Shrinking viewport to 1100x800, 960x900, and 768x900 auto-clamps width safely while keeping the resize handle active
+    // Shrinking viewport to 1100x800, 960x900, and 768x900 auto-clamps width cleanly in CSS while keeping >= 440px host width
     await page.setViewportSize({ width: 1100, height: 800 });
     await expect(async () => {
       const clampedBox = (await drawer.boundingBox())!;
-      expect(clampedBox.width).toBeLessThanOrEqual(560);
-      expect(clampedBox.width).toBeGreaterThanOrEqual(340);
+      expect(clampedBox.width).toBeLessThanOrEqual(660);
+      expect(clampedBox.width).toBeGreaterThanOrEqual(300);
+      const shrunkHost = (await page.locator('.agent-host').boundingBox())!;
+      expect(shrunkHost.width).toBeGreaterThanOrEqual(439);
     }).toPass();
 
     await page.setViewportSize({ width: 960, height: 900 });
     await expect(handle).toBeVisible();
     await expect(async () => {
       const clampedBox = (await drawer.boundingBox())!;
-      expect(clampedBox.width).toBeLessThanOrEqual(432);
+      expect(clampedBox.width).toBeLessThanOrEqual(520);
       expect(clampedBox.width).toBeGreaterThanOrEqual(300);
+      const shrunkHost = (await page.locator('.agent-host').boundingBox())!;
+      expect(shrunkHost.width).toBeGreaterThanOrEqual(439);
     }).toPass();
 
     await page.setViewportSize({ width: 768, height: 900 });
     await expect(handle).toBeVisible();
     await expect(async () => {
       const clampedBox = (await drawer.boundingBox())!;
-      expect(clampedBox.width).toBeLessThanOrEqual(346);
+      expect(clampedBox.width).toBeLessThanOrEqual(328);
       expect(clampedBox.width).toBeGreaterThanOrEqual(300);
+      const shrunkHost = (await page.locator('.agent-host').boundingBox())!;
+      expect(shrunkHost.width).toBeGreaterThanOrEqual(439);
     }).toPass();
 
     // Return to 1600px and double-click handle -> clears op-agent-width and resets to ~448px default
