@@ -19,16 +19,14 @@ export function pageStyleCss(card: CardStyle): string {
   const vars = [...d.ramp.map((color, i) => `--l${i + 1}:${color}`), ...d.text.map((color, i) => `--f${i + 1}:${color}`),
     `--top-bg:${d.bg}`, `--lead-bg:${top ? d.head : 'none'}`, `--stage-bg:${d.side ?? d.bg}`,
     `--others-bg:${sideBackground(card, d.restBg) ?? d.restBg}`, `--others-ink:${d.restInk}`, '--others-rule:transparent',
-    `--others-name:${top ? d.restInk : d.ink}`, `--l7:${d.restBg}`, `--f7:${d.restInk}`, `--others-ring:${top ? d.restBg : d.bg}`];
+    `--others-name:${top ? d.restInk : d.ink}`, `--l7:${d.restBg}`, `--f7:${d.restInk}`];
   const body = `{ ${vars.join(';')} }`;
-  // box-shadow requires a solid color, so side styles use --top-bg (blend's --stage-bg is a gradient).
-  const sideRule = '{ background: var(--side-bg); --pile-gap: var(--top-bg); }';
   return `@media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) ${body}
-  :root:not([data-theme="dark"]) .layer[style*="--side-bg"] ${sideRule}
+  :root:not([data-theme="dark"]) .layer[style*="--side-bg"] { background: var(--side-bg); }
 }
 :root[data-theme="light"] ${body}
-:root[data-theme="light"] .layer[style*="--side-bg"] ${sideRule}`;
+:root[data-theme="light"] .layer[style*="--side-bg"] { background: var(--side-bg); }`;
 }
 
 const sideVars = (card: CardStyle, color: string): Record<string, string> => {

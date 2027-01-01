@@ -1,34 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { CARD_DESIGNS } from './card';
-import { pageStyleCss } from './page-style';
+import { layerSideVars, pageStyleCss } from './page-style';
 import type { CardStyle } from './view-state';
 
 const ALL_STYLES: CardStyle[] = ['vivid', 'soft', 'fade', 'blend'];
 
 describe('pageStyleCss', () => {
-  it('sets a solid --pile-gap alongside --side-bg in both light-mode blocks', () => {
+  it('omits legacy cutout ring tokens and keeps clean --side-bg rules in both light-mode blocks', () => {
     for (const style of ALL_STYLES) {
       const css = pageStyleCss(style);
-      expect(css).toContain(
-        ':root:not([data-theme="dark"]) .layer[style*="--side-bg"] { background: var(--side-bg); --pile-gap: var(--top-bg); }',
-      );
-      expect(css).toContain(
-        ':root[data-theme="light"] .layer[style*="--side-bg"] { background: var(--side-bg); --pile-gap: var(--top-bg); }',
-      );
+      expect(css).not.toContain('--pile-gap');
+      expect(css).not.toContain('--others-ring');
+      expect(css).toContain(':root:not([data-theme="dark"]) .layer[style*="--side-bg"] { background: var(--side-bg); }');
+      expect(css).toContain(':root[data-theme="light"] .layer[style*="--side-bg"] { background: var(--side-bg); }');
     }
   });
 
-  it('keeps --top-bg a solid color for every card style and matching --stage-bg on fade', () => {
+  it('emits --top-bg, --stage-bg, and --side-bg across all card styles', () => {
     for (const style of ALL_STYLES) {
       const css = pageStyleCss(style);
-      const bg = CARD_DESIGNS[style].bg;
-      expect(css).toContain(`--top-bg:${bg}`);
-      expect(bg).not.toContain('gradient');
+      const design = CARD_DESIGNS[style];
+      expect(css).toContain(`--top-bg:${design.bg}`);
+      expect(css).toContain(`--stage-bg:${design.side ?? design.bg}`);
     }
-    const fadeCss = pageStyleCss('fade');
-    expect(fadeCss).toContain(`--stage-bg:${CARD_DESIGNS.fade.bg}`);
-    const blendCss = pageStyleCss('blend');
-    expect(blendCss).toContain('--stage-bg:linear-gradient(');
-    expect(blendCss).not.toContain('--pile-gap: var(--stage-bg)');
+    expect(layerSideVars('vivid', 0, 3)).toEqual({});
+    expect(layerSideVars('soft', 0, 3)).toEqual({});
+    expect(layerSideVars('fade', 0, 3)['--side-bg']).toContain('linear-gradient(');
+    expect(layerSideVars('blend', 0, 3)['--side-bg']).toContain('linear-gradient(90deg, transparent var(--split)');
   });
 });
