@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { BALANCES, CHAINS, POOLS, PRICES, SLOW_PREFIX, WALLET } from './fixture';
+import { BALANCES, CHAINS, POOLS, PRICES, SLOW_PREFIX, STORY_WALLET, WALLET } from './fixture';
 
 // Stands in for the Chaintable API so these tests depend neither on live data nor on its rate limits and timeouts.
 const MULTICALL3 = '0xca11bde05977b3631167028862be2a173976ca11';
@@ -9,7 +9,12 @@ const isSlow = (key: string) => key.startsWith(SLOW_PREFIX);
 
 function rows(table: string, keys: string[]): unknown[] {
   const [space, name, chain] = table.split('.');
-  if (table === 'address.address_used_chain') return [{ id: keys.find(isSlow) ?? WALLET, eth: '2019-03-05T00:00:00Z', base: '2023-08-10T00:00:00Z', arb: '1970-01-01T00:00:01Z' }];
+  if (table === 'address.address_used_chain') {
+    if (keys.includes(STORY_WALLET)) {
+      return [{ id: STORY_WALLET, eth: '2019-03-05T00:00:00Z', base: '2023-08-10T00:00:00Z', arb: '2023-09-12T00:00:00Z' }];
+    }
+    return [{ id: keys.find(isSlow) ?? WALLET, eth: '2019-03-05T00:00:00Z', base: '2023-08-10T00:00:00Z', arb: '1970-01-01T00:00:01Z' }];
+  }
   if (table === 'chain.chain') return CHAINS.filter((c) => keys.includes(c.id));
   if (space === 'price') return keys.flatMap((id) => (id in (PRICES[chain] ?? {}) ? [{ id, value: PRICES[chain][id] }] : []));
   if (space === 'balance' && name === 'pool') return chain === 'eth' ? POOLS.map((p) => ({ id: p.pool_id, function_id: 'balance.parse.aave3.lending' })) : [];

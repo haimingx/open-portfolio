@@ -21,12 +21,14 @@ export function pageStyleCss(card: CardStyle): string {
     `--others-bg:${sideBackground(card, d.restBg) ?? d.restBg}`, `--others-ink:${d.restInk}`, '--others-rule:transparent',
     `--others-name:${top ? d.restInk : d.ink}`, `--l7:${d.restBg}`, `--f7:${d.restInk}`, `--others-ring:${top ? d.restBg : d.bg}`];
   const body = `{ ${vars.join(';')} }`;
+  // box-shadow requires a solid color, so side styles use --top-bg (blend's --stage-bg is a gradient).
+  const sideRule = '{ background: var(--side-bg); --pile-gap: var(--top-bg); }';
   return `@media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) ${body}
-  :root:not([data-theme="dark"]) .layer[style*="--side-bg"] { background: var(--side-bg); }
+  :root:not([data-theme="dark"]) .layer[style*="--side-bg"] ${sideRule}
 }
 :root[data-theme="light"] ${body}
-:root[data-theme="light"] .layer[style*="--side-bg"] { background: var(--side-bg); }`;
+:root[data-theme="light"] .layer[style*="--side-bg"] ${sideRule}`;
 }
 
 const sideVars = (card: CardStyle, color: string): Record<string, string> => {

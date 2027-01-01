@@ -1,6 +1,8 @@
 // One wallet shaped to exercise layouts that have broken before: a chain small enough to need the minimum height,
 // a token with an absurd balance, and positions on each side of the health factor bands.
 export const WALLET = '0x00000000000000000000000000000000000e2e01';
+// A wallet with both a stacked multi-chain era (2023) and a single-chain era (2019) in Story view.
+export const STORY_WALLET = '0x00000000000000000000000000000000000e2e04';
 // Addresses starting with this answer slowly, so a test can see what a page shows while it reads.
 export const SLOW_PREFIX = '0x5104';
 
