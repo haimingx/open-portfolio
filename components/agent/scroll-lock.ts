@@ -96,10 +96,10 @@ function hasVerticalOnlyTouchAction(target: EventTarget | null, boundary: HTMLEl
 }
 
 /**
- * Isolates scroll while the Assistant is an overlay (< 1024px) or History popover is open:
+ * Isolates scroll while the Assistant is an overlay (<= 767px) or History popover is open:
  * - Overlay mode locks root scrolling via `html.agent-overlay-open` without shifting `window.scrollY`
  *   and guards document-level wheel/touchmove events against iOS WebKit scroll bleed-through.
- * - Desktop docked mode (>= 1024px) leaves host scrolling unlocked and only scopes drawer events while History is open.
+ * - Docked split-pane mode (>= 768px) leaves host scrolling unlocked and only scopes drawer events while History is open.
  */
 export function useDrawerScrollIsolation({
   locked,

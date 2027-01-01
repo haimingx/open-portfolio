@@ -185,7 +185,7 @@ test.describe('Built-in Page Agent', () => {
     await expect(drawer.getByRole('textbox', { name: 'Ask Assistant' })).toBeFocused();
     await expect(drawer.getByRole('button', { name: 'New chat' })).not.toBeFocused();
 
-    // Desktop (>= 1024px) docked split-pane: reserves right space (~384px at 1280px) with ZERO occlusion and crisp 1px seam (box-shadow: none)
+    // Docked split-pane (>= 768px): reserves right space (~358px at 1280px) with ZERO occlusion and crisp 1px seam (box-shadow: none)
     await expect(drawer).toHaveCSS('box-shadow', 'none');
     const drawerBox = (await drawer.boundingBox())!;
     expect(drawerBox.y).toBe(0);
@@ -875,30 +875,132 @@ test.describe('Built-in Page Agent', () => {
     await expect(popover.getByRole('button', { name: 'Compare with a whale' })).toBeVisible();
   });
 
-  test('docks cleanly at 1024px with zero occlusion and falls back to overlay without squeeze at 768px', async ({ page }) => {
+  test('docks cleanly across 768px, 960px, 1024px, and 1440px with zero occlusion, single-line TopBar, independent host scroll, and safe saved-width clamping', async ({ page }) => {
     await mockAgentEndpoints(page);
 
-    // 1024x768 desktop minimum docked breakpoint: TopBar single-line + zero occlusion + zero horizontal scroll
-    await page.setViewportSize({ width: 1024, height: 768 });
-    await page.goto(`/${WALLET}`);
-    await expect(page.locator('.layer').first()).toBeVisible();
-    await page.getByTestId('ask-ai-trigger').click();
+    const dockedViewports = [
+      { width: 768, height: 900, expectedDefaultWidth: 300, maxClampedWidth: 346 },
+      { width: 960, height: 900, expectedDefaultWidth: 326, maxClampedWidth: 432 },
+      { width: 1024, height: 800, expectedDefaultWidth: 340, maxClampedWidth: 484 },
+      { width: 1440, height: 900, expectedDefaultWidth: 403, maxClampedWidth: 600 },
+    ] as const;
+
     const drawer = page.getByTestId('agent-drawer');
-    await expect(drawer).toBeVisible();
+    const backdrop = page.locator('.agent-backdrop');
+    const handle = drawer.locator('[role="separator"][aria-label="Resize assistant panel"]');
 
-    await expect(async () => {
-      const drawerBox = (await drawer.boundingBox())!;
-      const shareBox = (await page.getByRole('button', { name: 'Share', exact: true }).boundingBox())!;
-      const topBarBox = (await page.locator('.top').boundingBox())!;
-      expect(shareBox.x + shareBox.width).toBeLessThanOrEqual(drawerBox.x + 0.5);
-      expect(Math.abs(topBarBox.height - 56)).toBeLessThanOrEqual(0.5);
-    }).toPass();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    for (const vp of dockedViewports) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto(`/${WALLET}`);
+      await expect(page.locator('.layer').first()).toBeVisible();
 
-    // 768x900 tablet (< 1024px): automatic floating overlay fallback with zero padding-right squeeze
-    await page.setViewportSize({ width: 768, height: 900 });
-    await expect(page.locator('.agent-host')).toHaveCSS('padding-right', '0px');
-    await expect(drawer).toBeVisible();
+      if (vp.width < 1280) {
+        await expect(drawer).toBeHidden();
+        await page.getByTestId('ask-ai-trigger').click();
+      }
+      await expect(drawer).toBeVisible();
+
+      // Unified docked split-pane invariants: no backdrop, no overlay scroll lock, visible drag seam, no drop shadow
+      await expect(backdrop).toBeHidden();
+      await expect(page.locator('html')).not.toHaveClass(/agent-overlay-open/);
+      await expect(handle).toBeVisible();
+      await expect(drawer).toHaveCSS('box-shadow', 'none');
+
+      await expect(async () => {
+        const drawerBox = (await drawer.boundingBox())!;
+        expect(Math.abs(drawerBox.width - vp.expectedDefaultWidth)).toBeLessThanOrEqual(2);
+        expect(Math.abs((drawerBox.x + drawerBox.width) - vp.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(drawerBox.height - vp.height)).toBeLessThanOrEqual(1);
+
+        const hostPaddingRight = await page.locator('.agent-host').evaluate((el) => parseFloat(getComputedStyle(el).paddingRight));
+        expect(Math.abs(hostPaddingRight - drawerBox.width)).toBeLessThanOrEqual(1.5);
+
+        // Single-line 56px TopBar with Logo, Sections, Ask, VS, ThemeToggle, Share 100% visible inside left pane
+        const topBarBox = (await page.locator('.top').boundingBox())!;
+        expect(Math.abs(topBarBox.height - 56)).toBeLessThanOrEqual(0.5);
+        expect(topBarBox.x + topBarBox.width).toBeLessThanOrEqual(drawerBox.x + 0.5);
+
+        const topItems = [
+          page.locator('.top .mark img'),
+          page.getByRole('button', { name: 'Sections' }),
+          page.getByTestId('ask-ai-trigger'),
+          page.getByRole('button', { name: 'Compare with another wallet' }),
+          page.getByTestId('theme-toggle'),
+          page.getByRole('button', { name: 'Share', exact: true }),
+        ];
+        for (const item of topItems) {
+          await expect(item).toBeVisible();
+          const box = (await item.boundingBox())!;
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(drawerBox.x + 0.5);
+          expect(box.y).toBeGreaterThanOrEqual(topBarBox.y - 1);
+          expect(box.y + box.height).toBeLessThanOrEqual(topBarBox.y + topBarBox.height + 1);
+        }
+
+        // Hero Portfolio / Story tabs stay inside the left pane with zero overlap
+        for (const tabName of ['Portfolio', 'Story'] as const) {
+          const tab = page.getByRole('button', { name: tabName, exact: true });
+          await expect(tab).toBeVisible();
+          const tabBox = (await tab.boundingBox())!;
+          expect(tabBox.x + tabBox.width).toBeLessThanOrEqual(drawerBox.x + 0.5);
+        }
+
+        // Chain layer name, $value, and % share are all visible and non-overlapping inside the left pane
+        const firstLayer = page.locator('.layer').first();
+        const nameBox = (await firstLayer.locator('.name').boundingBox())!;
+        const valueBox = (await firstLayer.locator('.value').boundingBox())!;
+        const shareBox = (await firstLayer.locator('.share').boundingBox())!;
+        expect(nameBox.width).toBeGreaterThan(40);
+        expect(nameBox.x + nameBox.width).toBeLessThanOrEqual(valueBox.x + 1);
+        expect(valueBox.x + valueBox.width).toBeLessThanOrEqual(shareBox.x + 1);
+        expect(shareBox.x + shareBox.width).toBeLessThanOrEqual(drawerBox.x + 0.5);
+
+        // Tokens and Positions tables fit cleanly inside the left pane
+        for (const sectionName of ['Tokens', 'Positions'] as const) {
+          const lastHeader = page.locator(`section[aria-label="${sectionName}"] th`).last();
+          const headerBox = (await lastHeader.boundingBox())!;
+          expect(headerBox.x + headerBox.width).toBeLessThanOrEqual(drawerBox.x + 0.5);
+        }
+      }).toPass();
+
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+
+      // Independent host scrolling works via wheel at every docked width
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const sheetBox = (await page.locator('.sheet').boundingBox())!;
+      await page.mouse.move(sheetBox.x + 60, Math.min(sheetBox.y + 40, 400));
+      await page.mouse.wheel(0, 220);
+      await expect(async () => {
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(20);
+      }).toPass();
+
+      // Reset op-agent-open so the next viewport checks default-closed/open behavior cleanly
+      await page.evaluate(() => {
+        window.localStorage.removeItem('op-agent-open');
+        window.scrollTo(0, 0);
+      });
+    }
+
+    // Wide saved op-agent-width (600px from 1440px) auto-clamps safely at 960px and 768px with zero TopBar wrap or overflow
+    await page.evaluate(() => {
+      window.localStorage.setItem('op-agent-open', '1');
+      window.localStorage.setItem('op-agent-width', '600');
+    });
+    for (const vp of dockedViewports) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.reload();
+      await expect(page.locator('.layer').first()).toBeVisible();
+      await expect(drawer).toBeVisible();
+      await expect(async () => {
+        const drawerBox = (await drawer.boundingBox())!;
+        expect(Math.abs(drawerBox.width - vp.maxClampedWidth)).toBeLessThanOrEqual(2);
+        const topBarBox = (await page.locator('.top').boundingBox())!;
+        expect(Math.abs(topBarBox.height - 56)).toBeLessThanOrEqual(0.5);
+        const shareBox = (await page.getByRole('button', { name: 'Share', exact: true }).boundingBox())!;
+        expect(shareBox.x + shareBox.width).toBeLessThanOrEqual(drawerBox.x + 0.5);
+      }).toPass();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    }
   });
 
   test('renders unified Editorial Ledger cards with ringed logos, 0px row alignment, persistent arrows, 2-line transfers, and img-src CSP', async ({ page }) => {
@@ -1464,6 +1566,7 @@ test.describe('Built-in Page Agent', () => {
 
     for (const vp of [
       { width: 1024, height: 768 },
+      { width: 960, height: 900 },
       { width: 768, height: 900 },
       { width: 390, height: 844 },
     ]) {
@@ -1785,12 +1888,28 @@ test.describe('Built-in Page Agent', () => {
     const reloadedBox = (await drawer.boundingBox())!;
     expect(Math.abs(reloadedBox.width - Number(storedWidth))).toBeLessThanOrEqual(2);
 
-    // Shrinking viewport to 1100x800 auto-clamps effective width to <= 560px (preserving >= 540px host width)
+    // Shrinking viewport to 1100x800, 960x900, and 768x900 auto-clamps width safely while keeping the resize handle active
     await page.setViewportSize({ width: 1100, height: 800 });
     await expect(async () => {
       const clampedBox = (await drawer.boundingBox())!;
       expect(clampedBox.width).toBeLessThanOrEqual(560);
       expect(clampedBox.width).toBeGreaterThanOrEqual(340);
+    }).toPass();
+
+    await page.setViewportSize({ width: 960, height: 900 });
+    await expect(handle).toBeVisible();
+    await expect(async () => {
+      const clampedBox = (await drawer.boundingBox())!;
+      expect(clampedBox.width).toBeLessThanOrEqual(432);
+      expect(clampedBox.width).toBeGreaterThanOrEqual(300);
+    }).toPass();
+
+    await page.setViewportSize({ width: 768, height: 900 });
+    await expect(handle).toBeVisible();
+    await expect(async () => {
+      const clampedBox = (await drawer.boundingBox())!;
+      expect(clampedBox.width).toBeLessThanOrEqual(346);
+      expect(clampedBox.width).toBeGreaterThanOrEqual(300);
     }).toPass();
 
     // Return to 1600px and double-click handle -> clears op-agent-width and resets to ~448px default
@@ -2543,13 +2662,14 @@ test.describe('Built-in Page Agent', () => {
     expect(await trendingCard.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   });
 
-  test('unlocks host scroll cleanly across 390px -> 1280px -> 768px breakpoint transitions while keeping desktop docked scroll independent', async ({ page }) => {
+  test('unlocks host scroll cleanly across 390px -> 768px -> 1280px -> 390px breakpoint transitions while keeping docked scroll independent at >= 768px', async ({ page }) => {
     await mockAgentEndpoints(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/${WALLET}`);
     await expect(page.locator('.layer').first()).toBeVisible();
 
     const drawer = page.getByTestId('agent-drawer');
+    const backdrop = page.locator('.agent-backdrop');
     await expect(drawer).toBeHidden();
 
     // Scroll host page down past PAST_LEAD (260px) and wait for sticky .scrolled TopBar layout to settle before recording scrollY
@@ -2561,16 +2681,19 @@ test.describe('Built-in Page Agent', () => {
     const targetScrollY = await page.evaluate(() => window.scrollY);
     expect(targetScrollY).toBeGreaterThan(260);
 
+    // 390x844 phone: floating-card overlay mode + html.agent-overlay-open scroll lock
     await page.getByTestId('ask-ai-trigger').click();
     await expect(drawer).toBeVisible();
+    await expect(backdrop).toBeVisible();
     await expect(page.locator('html')).toHaveClass(/agent-overlay-open/);
     await expect(page.locator('body')).toHaveCSS('position', 'static');
     await expect(page.locator('body')).toHaveCSS('padding-right', '0px');
     expect(Math.abs((await page.evaluate(() => window.scrollY)) - targetScrollY)).toBeLessThanOrEqual(1);
 
-    // Resize up to desktop docked mode (1280x800) while open -> overlay class clears & exact scrollY stays intact
-    await page.setViewportSize({ width: 1280, height: 800 });
+    // Resize up to 768x900 docked split-pane while open -> overlay lock & backdrop clear, exact scrollY stays intact, host scrolls independently
+    await page.setViewportSize({ width: 768, height: 900 });
     await expect(drawer).toBeVisible();
+    await expect(backdrop).toBeHidden();
     await expect(page.locator('html')).not.toHaveClass(/agent-overlay-open/);
     await expect(page.locator('body')).toHaveCSS('position', 'static');
     await expect(async () => {
@@ -2578,27 +2701,41 @@ test.describe('Built-in Page Agent', () => {
       expect(Math.abs(y - targetScrollY)).toBeLessThanOrEqual(2);
     }).toPass();
 
-    // Desktop docked mode leaves host page 100% independently scrollable via mouse wheel
+    const narrowSheetBox = (await page.locator('.sheet').boundingBox())!;
+    const beforeNarrowWheelY = await page.evaluate(() => window.scrollY);
+    await page.mouse.move(narrowSheetBox.x + 60, Math.min(narrowSheetBox.y + 40, 400));
+    await page.mouse.wheel(0, 160);
+    await expect(async () => {
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(beforeNarrowWheelY + 20);
+    }).toPass();
+
+    // Resize up to 1280x800 wide docked split-pane -> remains unlocked and independently scrollable
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(drawer).toBeVisible();
+    await expect(backdrop).toBeHidden();
+    await expect(page.locator('html')).not.toHaveClass(/agent-overlay-open/);
+
     const sheetBox = (await page.locator('.sheet').boundingBox())!;
     const beforeDesktopWheelY = await page.evaluate(() => window.scrollY);
     await page.mouse.move(sheetBox.x + 80, Math.min(sheetBox.y + 40, 400));
-    await page.mouse.wheel(0, 260);
+    await page.mouse.wheel(0, 200);
     await expect(async () => {
       const afterWheelY = await page.evaluate(() => window.scrollY);
       expect(afterWheelY).toBeGreaterThan(beforeDesktopWheelY + 20);
     }).toPass();
     const scrolledDesktopY = await page.evaluate(() => window.scrollY);
 
-    // Resize back into tablet overlay mode (768x900) while open -> overlay lock re-engages with zero right-edge gap
-    await page.setViewportSize({ width: 768, height: 900 });
+    // Resize back into phone overlay mode (390x844) while open -> floating-card overlay & scroll lock re-engage with zero right-edge gap
+    await page.setViewportSize({ width: 390, height: 844 });
     await expect(drawer).toBeVisible();
+    await expect(backdrop).toBeVisible();
     await expect(page.locator('html')).toHaveClass(/agent-overlay-open/);
     await expect(page.locator('body')).toHaveCSS('position', 'static');
     await expect(page.locator('body')).toHaveCSS('padding-right', '0px');
-    const tabletHostBox = (await page.locator('.agent-host').boundingBox())!;
-    const tabletTopBox = (await page.locator('.top').boundingBox())!;
-    expect(Math.abs((tabletHostBox.x + tabletHostBox.width) - 768)).toBeLessThanOrEqual(1);
-    expect(Math.abs((tabletTopBox.x + tabletTopBox.width) - 768)).toBeLessThanOrEqual(1);
+    const phoneHostBox = (await page.locator('.agent-host').boundingBox())!;
+    const phoneTopBox = (await page.locator('.top').boundingBox())!;
+    expect(Math.abs((phoneHostBox.x + phoneHostBox.width) - 390)).toBeLessThanOrEqual(1);
+    expect(Math.abs((phoneTopBox.x + phoneTopBox.width) - 390)).toBeLessThanOrEqual(1);
 
     // Closing overlay keeps exact scrollY with zero jump
     await drawer.getByRole('button', { name: 'Close Assistant' }).click();

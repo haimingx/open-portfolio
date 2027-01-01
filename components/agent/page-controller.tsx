@@ -29,10 +29,13 @@ const WALLET_SEGMENT_RE =
 const AGENT_OPEN_STORAGE_KEY = 'op-agent-open';
 const AGENT_WIDTH_STORAGE_KEY = 'op-agent-width';
 const DESKTOP_DEFAULT_OPEN_MEDIA = '(min-width: 1280px)';
-const DESKTOP_DOCKED_MEDIA = '(min-width: 1024px)';
+const DESKTOP_DOCKED_MEDIA = '(min-width: 768px)';
+const NARROW_DOCKED_BREAKPOINT = 1024;
+export const MIN_NARROW_AGENT_WIDTH = 300;
 export const MIN_AGENT_WIDTH = 340;
 export const MAX_AGENT_WIDTH = 880;
 export const MIN_HOST_WIDTH = 540;
+export const MIN_NARROW_HOST_WIDTH = 420;
 
 function readStoredOpenPref(): '1' | '0' | null {
   try {
@@ -56,7 +59,7 @@ function readStoredAgentWidth(): number | null {
     const raw = window.localStorage.getItem(AGENT_WIDTH_STORAGE_KEY);
     if (!raw) return null;
     const parsed = Number(raw);
-    return Number.isFinite(parsed) && parsed >= MIN_AGENT_WIDTH ? Math.round(parsed) : null;
+    return Number.isFinite(parsed) && parsed >= MIN_NARROW_AGENT_WIDTH ? Math.round(parsed) : null;
   } catch {
     return null;
   }
@@ -78,10 +81,40 @@ function clearStoredAgentWidth(): void {
   }
 }
 
-function clampAgentWidth(raw: number, viewportWidth: number): number {
-  const maxW = Math.min(MAX_AGENT_WIDTH, Math.max(440, viewportWidth - MIN_HOST_WIDTH));
-  const safeMax = Math.max(MIN_AGENT_WIDTH, maxW);
-  return Math.round(Math.min(safeMax, Math.max(MIN_AGENT_WIDTH, raw)));
+export function getMinAgentWidth(viewportWidth: number): number {
+  return viewportWidth > 0 && viewportWidth < NARROW_DOCKED_BREAKPOINT
+    ? MIN_NARROW_AGENT_WIDTH
+    : MIN_AGENT_WIDTH;
+}
+
+export function getMinHostWidth(viewportWidth: number): number {
+  if (viewportWidth <= 0 || viewportWidth >= NARROW_DOCKED_BREAKPOINT) {
+    return MIN_HOST_WIDTH;
+  }
+  return Math.min(
+    MIN_HOST_WIDTH,
+    Math.max(MIN_NARROW_HOST_WIDTH, Math.round(viewportWidth * 0.55)),
+  );
+}
+
+export function getMaxAgentWidth(viewportWidth: number): number {
+  const minW = getMinAgentWidth(viewportWidth);
+  if (viewportWidth <= 0) return MAX_AGENT_WIDTH;
+  const available = viewportWidth - getMinHostWidth(viewportWidth);
+  return Math.max(minW, Math.min(MAX_AGENT_WIDTH, available));
+}
+
+export function getDefaultDockedWidth(viewportWidth: number): number {
+  if (viewportWidth > 0 && viewportWidth < NARROW_DOCKED_BREAKPOINT) {
+    return Math.round(Math.min(380, Math.max(MIN_NARROW_AGENT_WIDTH, viewportWidth * 0.34)));
+  }
+  return Math.round(Math.min(460, Math.max(MIN_AGENT_WIDTH, viewportWidth * 0.28)));
+}
+
+export function clampAgentWidth(raw: number, viewportWidth: number): number {
+  const minW = getMinAgentWidth(viewportWidth);
+  const maxW = getMaxAgentWidth(viewportWidth);
+  return Math.round(Math.min(maxW, Math.max(minW, raw)));
 }
 
 function subscribeViewport(cb: () => void): () => void {
@@ -207,9 +240,9 @@ export function PageControllerProvider({
     isDockedDesktop && rawCustomWidth !== null
       ? clampAgentWidth(rawCustomWidth, viewportWidth)
       : null;
-  const defaultDesktopWidth = isDockedDesktop
-    ? Math.round(Math.min(460, Math.max(MIN_AGENT_WIDTH, viewportWidth * 0.28)))
-    : 360;
+  const minDockedWidth = getMinAgentWidth(viewportWidth);
+  const maxDockedWidth = getMaxAgentWidth(viewportWidth);
+  const defaultDesktopWidth = isDockedDesktop ? getDefaultDockedWidth(viewportWidth) : 360;
   const currentWidth = effectiveCustomWidth ?? defaultDesktopWidth;
 
   const handleResizeWidth = useCallback((nextWidth: number, commit: boolean) => {
@@ -456,6 +489,8 @@ export function PageControllerProvider({
           onStreamingChange={setStreamingState}
           widthStyle={sharedWidthStyle}
           currentWidth={currentWidth}
+          minWidth={minDockedWidth}
+          maxWidth={maxDockedWidth}
           isResizing={isResizing}
           onResizingChange={setIsResizing}
           onResizeWidth={handleResizeWidth}

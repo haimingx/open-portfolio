@@ -124,6 +124,8 @@ export function AgentDrawer({
   onStreamingChange,
   widthStyle,
   currentWidth = 360,
+  minWidth = 340,
+  maxWidth = 880,
   isResizing = false,
   onResizingChange,
   onResizeWidth,
@@ -140,6 +142,8 @@ export function AgentDrawer({
   onStreamingChange?: (isStreaming: boolean) => void;
   widthStyle?: CSSProperties;
   currentWidth?: number;
+  minWidth?: number;
+  maxWidth?: number;
   isResizing?: boolean;
   onResizingChange?: (resizing: boolean) => void;
   onResizeWidth?: (width: number, commit: boolean) => void;
@@ -516,8 +520,8 @@ export function AgentDrawer({
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize assistant panel"
-          aria-valuemin={340}
-          aria-valuemax={880}
+          aria-valuemin={minWidth}
+          aria-valuemax={maxWidth}
           aria-valuenow={currentWidth}
           tabIndex={0}
           data-resizing={isResizing ? 'true' : undefined}
