@@ -2475,6 +2475,7 @@ test.describe('Built-in Page Agent', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
 
     let attempt = 0;
+    const retryBodies: Array<Record<string, unknown>> = [];
     await page.route('**/api/agent/me', async (route) => {
       await route.fulfill({
         status: 200,
@@ -2490,6 +2491,7 @@ test.describe('Built-in Page Agent', () => {
 
     await page.route('**/api/agent/chat', async (route) => {
       attempt += 1;
+      retryBodies.push(route.request().postDataJSON() as Record<string, unknown>);
       const shouldFail = attempt === 1 || attempt === 3 || attempt === 4;
       await route.fulfill({
         status: 200,
@@ -2530,10 +2532,15 @@ test.describe('Built-in Page Agent', () => {
     await expect(errBanner).toHaveCSS('border-radius', '0px');
     await expect(errBanner).toContainText('The AI provider returned an interrupted response. Please retry.');
 
-    // Clicking Retry triggers attempt 2 -> succeeds and clears banner
+    // Clicking Retry triggers attempt 2 -> succeeds and clears banner without ever sending messages[]
     await errBanner.getByRole('button', { name: 'Retry' }).click();
     await expect(errBanner).toHaveCount(0);
     await expect(drawer.locator('.agent-md')).toContainText('Recovered cleanly after retry.');
+    expect(retryBodies).toHaveLength(2);
+    expect('messages' in retryBodies[0]).toBe(false);
+    expect('messages' in retryBodies[1]).toBe(false);
+    expect(retryBodies[1].sessionId).toBe('sess-err-1');
+    expect(retryBodies[1].message).toEqual(retryBodies[0].message);
 
     // Attempt 3 fails -> Dismiss clears banner cleanly
     await textarea.fill('Check again');
@@ -3112,5 +3119,191 @@ test.describe('Mobile Assistant Drawer Scroll Isolation', () => {
     await page.locator('.agent-backdrop').click({ position: { x: 20, y: 20 } });
     await expect(drawer).toBeHidden();
     expect(Math.abs((await page.evaluate(() => window.scrollY)) - savedScrollY)).toBeLessThanOrEqual(1);
+  });
+
+  test('sends compact single-message chat payloads without messages[] across multi-turn sends and renders GFM, TeX arrows, CJK bold quotes, and USD prices cleanly in a narrow docked drawer', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const receivedBodies: Array<Record<string, unknown>> = [];
+    const termA = '\u201c\u91d1\u878d\u7ed3\u7b97\u5c42\u201d';
+    const termB = '\u201c\u673a\u6784\u914d\u7f6e\u201d';
+    const conj = '\u548c';
+    const tail = '\u4e3a\u4e3b\u3002';
+
+    const richMarkdown = [
+      'Wallet net worth moved from $1,500 to $2,000 (-$63.54 intraday delta).',
+      '',
+      '---',
+      '',
+      '#### Allocation & Flow Summary',
+      '',
+      '| Metric | Direction | Range | Details |',
+      '| --- | --- | --- | --- |',
+      '| Supply | $\\downarrow$ | $1,500 $\\leftrightarrow$ $2,000 | Buffer $\\ge 1.5$ |',
+      '| Net Flow | $\\rightarrow$ | $\\uparrow$ 4.02% | Code: `$\\rightarrow$` |',
+      '',
+      `1. **${termA}**${conj}**${termB}**${tail}`,
+      '2. Verify [Open Portfolio](https://openportfolio.io) and block [Unsafe](javascript:alert(1)).',
+    ].join('\n');
+
+    let turn = 0;
+    await page.route('**/api/agent/me', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          actor: { kind: 'anonymous', authenticated: false },
+          persistenceEnabled: true,
+          authEnabled: false,
+          providers: { google: false, twitter: false },
+        }),
+      });
+    });
+
+    await page.route('**/api/agent/chat', async (route) => {
+      turn += 1;
+      receivedBodies.push(route.request().postDataJSON() as Record<string, unknown>);
+      await route.fulfill({
+        status: 200,
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'x-vercel-ai-ui-message-stream': 'v1',
+          'X-Agent-Session-Id': 'sess-slim-md-1',
+        },
+        body: sseStream(
+          turn === 1
+            ? [
+                { type: 'start', messageId: 'asst-md-1' },
+                { type: 'start-step' },
+                {
+                  type: 'data-ui-card',
+                  id: 'card-heavy-1',
+                  data: {
+                    cardId: 'card-heavy-1',
+                    cardType: 'wallet-summary',
+                    title: '0x0000…2e01',
+                    payload: {
+                      address: WALLET,
+                      totalUsd: 10600,
+                      chainCount: 2,
+                      topChains: [{ id: 'eth', name: 'Ethereum', valueUsd: 9600, sharePct: 90.6 }],
+                    },
+                  },
+                },
+                { type: 'text-start', id: 'txt-md-1' },
+                { type: 'text-delta', id: 'txt-md-1', delta: richMarkdown },
+                { type: 'text-end', id: 'txt-md-1' },
+                { type: 'finish-step' },
+                { type: 'finish', finishReason: 'stop' },
+              ]
+            : [
+                { type: 'start', messageId: 'asst-md-2' },
+                { type: 'start-step' },
+                { type: 'text-start', id: 'txt-md-2' },
+                { type: 'text-delta', id: 'txt-md-2', delta: 'Second turn confirmed.' },
+                { type: 'text-end', id: 'txt-md-2' },
+                { type: 'finish-step' },
+                { type: 'finish', finishReason: 'stop' },
+              ],
+        ),
+      });
+    });
+
+    await page.addInitScript(() => {
+      window.localStorage.setItem('op-agent-width', '300');
+    });
+
+    await page.goto(`/${WALLET}`);
+    await expect(page.locator('.layer').first()).toBeVisible();
+    const drawer = await ensureDrawerOpen(page);
+    const textarea = drawer.getByRole('textbox', { name: 'Ask Assistant' });
+
+    // Turn 1: sends compact { message: { id, text }, pageContext } without messages[]
+    await textarea.fill('Compare flows and allocation');
+    await textarea.press('Enter');
+
+    const md = drawer.locator('.agent-md').first();
+    await expect(md.locator('hr')).toHaveCount(1);
+    await expect(md.locator('h5')).toHaveText('Allocation & Flow Summary');
+    await expect(md.locator('.agent-md-table-wrap table.agent-md-table')).toBeVisible();
+
+    // TeX arrows normalized to Unicode outside code spans; inline code preserved; USD prices untouched
+    await expect(md).toContainText('from $1,500 to $2,000 (-$63.54 intraday delta)');
+    await expect(md).toContainText('\u2193');
+    await expect(md).toContainText('\u2194');
+    await expect(md).toContainText('\u2192');
+    await expect(md).toContainText('\u2191 4.02%');
+    await expect(md).toContainText('\u2265 1.5');
+    await expect(md.locator('code')).toHaveText('$\\rightarrow$');
+
+    // CJK curly-quote bolding renders two distinct <strong> spans with zero bold bleed onto the rest of the item
+    const strongTexts = await md.locator('ol li strong').allTextContents();
+    expect(strongTexts).toEqual([termA, termB]);
+    await expect(md.locator('ol li').first()).toHaveText(`${termA}${conj}${termB}${tail}`);
+
+    // Safe external link keeps target="_blank" rel="noopener noreferrer"; javascript: link stripped to plain span
+    const extLink = md.locator('a', { hasText: 'Open Portfolio' });
+    await expect(extLink).toHaveAttribute('target', '_blank');
+    await expect(extLink).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(md.locator('a', { hasText: 'Unsafe' })).toHaveCount(0);
+    await expect(md).toContainText('Unsafe');
+
+    // Narrow 300px docked drawer keeps zero horizontal overflow across the viewport and drawer body,
+    // and GFM table headers never collide (overrides global table-layout: fixed) while scrolling inside .agent-md-table-wrap
+    const tableMetrics = await md.locator('.agent-md-table').evaluate((table) => {
+      const headers = [...table.querySelectorAll('th')];
+      const boxes = headers.map((th) => {
+        const rect = th.getBoundingClientRect();
+        return {
+          x: rect.x,
+          right: rect.right,
+          scrollWidth: th.scrollWidth,
+          clientWidth: th.clientWidth,
+        };
+      });
+      return {
+        tableLayout: getComputedStyle(table).tableLayout,
+        boxes,
+      };
+    });
+    expect(tableMetrics.tableLayout).toBe('auto');
+    for (let i = 0; i < tableMetrics.boxes.length; i += 1) {
+      expect(tableMetrics.boxes[i].scrollWidth).toBeLessThanOrEqual(
+        tableMetrics.boxes[i].clientWidth + 1,
+      );
+      if (i + 1 < tableMetrics.boxes.length) {
+        expect(tableMetrics.boxes[i].right).toBeLessThanOrEqual(tableMetrics.boxes[i + 1].x + 0.5);
+      }
+    }
+
+    const drawerOverflow = await drawer.locator('.agent-body').evaluate(
+      (el) => el.scrollWidth - el.clientWidth,
+    );
+    expect(drawerOverflow).toBeLessThanOrEqual(1);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(1);
+
+    // Turn 2: sends { sessionId, message: { id, text }, pageContext } and NEVER sends messages[]
+    await textarea.fill('Follow up without re-uploading history');
+    await textarea.press('Enter');
+    await expect(drawer.getByText('Second turn confirmed.')).toBeVisible();
+
+    expect(receivedBodies).toHaveLength(2);
+    expect('messages' in receivedBodies[0]).toBe(false);
+    expect(receivedBodies[0].sessionId).toBeUndefined();
+    expect(receivedBodies[0].message).toMatchObject({
+      id: expect.any(String),
+      text: 'Compare flows and allocation',
+    });
+    expect(receivedBodies[0].pageContext).toBeTruthy();
+
+    expect('messages' in receivedBodies[1]).toBe(false);
+    expect(receivedBodies[1].sessionId).toBe('sess-slim-md-1');
+    expect(receivedBodies[1].message).toMatchObject({
+      id: expect.any(String),
+      text: 'Follow up without re-uploading history',
+    });
+    expect(receivedBodies[1].pageContext).toBeTruthy();
   });
 });
