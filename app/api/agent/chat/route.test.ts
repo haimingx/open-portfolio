@@ -138,6 +138,56 @@ describe('POST /api/agent/chat', () => {
     expect(body).toContain('Portfolio looks healthy.');
   });
 
+  it('supports compact { sessionId, message: { id, text }, pageContext } across turns while staying backward-compatible with messages[]', async () => {
+    setPortfolioAgentRuntimeForTesting(createMockRuntime());
+
+    const turn1 = await POST(
+      new Request('https://example.com/api/agent/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: { id: 'msg-compact-1', text: 'First compact turn' },
+          pageContext: { pageType: 'home' },
+        }),
+      }),
+    );
+    expect(turn1.status).toBe(200);
+    const sessionId = turn1.headers.get(SESSION_ID_HEADER);
+    const cookie = turn1.headers.get('set-cookie')?.split(';')[0] ?? '';
+    expect(sessionId).toBeTruthy();
+    await turn1.text();
+
+    const turn2 = await POST(
+      new Request('https://example.com/api/agent/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', cookie },
+        body: JSON.stringify({
+          sessionId,
+          message: { id: 'msg-compact-2', text: 'Follow-up compact turn' },
+          pageContext: { pageType: 'home' },
+        }),
+      }),
+    );
+    expect(turn2.status).toBe(200);
+    expect(await turn2.text()).toContain('Portfolio looks healthy.');
+
+    // Direct API caller using legacy messages[] format continues to work.
+    const legacy = await POST(
+      new Request('https://example.com/api/agent/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', cookie },
+        body: JSON.stringify({
+          sessionId,
+          messages: [
+            { id: 'legacy-u3', role: 'user', parts: [{ type: 'text', text: 'Legacy caller turn' }] },
+          ],
+        }),
+      }),
+    );
+    expect(legacy.status).toBe(200);
+    expect(await legacy.text()).toContain('Portfolio looks healthy.');
+  });
+
   it('enforces 403 same-origin, 415 Content-Type, 413 100KB cap, 400 messages[] 8k cap, and 429 rate limit', async () => {
     setPortfolioAgentRuntimeForTesting(createMockRuntime());
 

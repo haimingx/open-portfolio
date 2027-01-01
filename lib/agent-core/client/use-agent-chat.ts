@@ -78,7 +78,44 @@ export interface UseAgentChatResult {
   }) => Promise<void>;
 }
 
-interface TransportBridge<TPageCtx> {
+export interface OutgoingUserMessage {
+  id?: string;
+  text: string;
+}
+
+export function extractLatestUserMessage(
+  messages: readonly Pick<AgentUIMessage, 'id' | 'role' | 'parts'>[],
+): OutgoingUserMessage | null {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (msg.role !== 'user') continue;
+    const text = msg.parts
+      .filter((part): part is Extract<typeof part, { type: 'text' }> => part.type === 'text')
+      .map((part) => part.text)
+      .join('\n')
+      .trim();
+    if (text) {
+      return msg.id ? { id: msg.id, text } : { text };
+    }
+  }
+  return null;
+}
+
+export function buildCompactChatRequestBody(options: {
+  messages: readonly Pick<AgentUIMessage, 'id' | 'role' | 'parts'>[];
+  extraBody?: Record<string, unknown>;
+}): Record<string, unknown> {
+  const { messages, extraBody } = options;
+  const { messages: _ignoredMessages, ...rest } = extraBody ?? {};
+  void _ignoredMessages;
+  const latestMessage = extractLatestUserMessage(messages);
+  return {
+    ...rest,
+    ...(latestMessage ? { message: latestMessage } : {}),
+  };
+}
+
+export interface TransportBridge<TPageCtx> {
   sync(next: {
     sessionId: string | undefined;
     getPageContext: (() => TPageCtx) | undefined;
@@ -91,7 +128,7 @@ interface TransportBridge<TPageCtx> {
 }
 
 // Encapsulates mutable session/page-context lookup behind methods so requests always read fresh state without recreating the transport.
-function createTransportBridge<TPageCtx>(initial: {
+export function createTransportBridge<TPageCtx>(initial: {
   sessionId: string | undefined;
   getPageContext: (() => TPageCtx) | undefined;
   onSessionId: ((sessionId: string) => void) | undefined;
@@ -120,18 +157,19 @@ function createTransportBridge<TPageCtx>(initial: {
       }
     },
     buildRequestBody() {
+      const pageContext = currentGetPageContext?.();
       return {
         ...(currentSessionId ? { sessionId: currentSessionId } : {}),
-        ...(currentGetPageContext ? { pageContext: currentGetPageContext() } : {}),
+        ...(pageContext !== undefined ? { pageContext } : {}),
       };
     },
   };
 }
 
-function createAgentTransport<TPageCtx>(options: {
+export function createAgentTransport<TPageCtx>(options: {
   endpoint: string;
-  headers: UseAgentChatOptions<TPageCtx>['headers'];
-  customFetch: typeof fetch | undefined;
+  headers?: UseAgentChatOptions<TPageCtx>['headers'];
+  customFetch?: typeof fetch;
   bridge: TransportBridge<TPageCtx>;
 }): DefaultChatTransport<AgentUIMessage> {
   const { endpoint, headers, customFetch, bridge } = options;
@@ -146,7 +184,16 @@ function createAgentTransport<TPageCtx>(options: {
     api: endpoint,
     headers,
     fetch: sessionAwareFetch,
-    body: () => bridge.buildRequestBody(),
+    // Send only the latest user message + live session/page context; the server loads canonical history by sessionId.
+    prepareSendMessagesRequest: ({ messages, body }) => ({
+      body: buildCompactChatRequestBody({
+        messages,
+        extraBody: {
+          ...bridge.buildRequestBody(),
+          ...(body ?? {}),
+        },
+      }),
+    }),
   });
 }
 
