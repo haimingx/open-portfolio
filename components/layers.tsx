@@ -74,7 +74,7 @@ export function Layers({ layers, others, selected, card, entering, onSelect }: {
       </section>
       {showOthers && (
         <button className="others" aria-pressed={selected === 'other'} onClick={() => onSelect('other')}>
-          <LayerRow name={<><ChainPile chains={others.chains} />Other {others.chains.length} chains</>} value={<Money value={others.value} />} end={`${others.share.toFixed(1)}%`} />
+          <LayerRow name={<><ChainPile chains={others.chains} /><span className="name-label">Other {others.chains.length} chains</span></>} value={<Money value={others.value} />} end={`${others.share.toFixed(1)}%`} />
         </button>
       )}
     </>

@@ -43,7 +43,7 @@ function HoldingRows({
             {/* Two contracts of one asset on a chain (native and bridged USDC) are told apart by address */}
             <span className="asset"><Logo src={chainLogo(h.chain)} label={chainName(h.chain)} /><span>{chainName(h.chain)}{onChain(h.chain) > 1 ? ` · ${shortAddress(h.tokenId)}` : ''}</span></span>
             <span className="quiet"><Amount value={h.amount} /></span>
-            <span className="quiet hide-phone"><Price value={h.price} /></span>
+            <span className="quiet col-price"><Price value={h.price} /></span>
             <span className="strong"><Money value={h.value} /></span>
           </div>
         ))}
@@ -101,7 +101,7 @@ export function TokensTable({ tokens, total, chainName, chainLogo, curl, sourceC
       <div>
         <table className="wallet-table">
           <colgroup><col /><col className="c-detail" /><col className="c-price" /><col className="c-value" /><col className="c-share" /></colgroup>
-          <thead><tr><th scope="col">Token</th><th scope="col" className="hide-phone">Amount</th><th scope="col" className="hide-phone">Price</th><th scope="col">Value</th><th scope="col" className="hide-phone">Share</th></tr></thead>
+          <thead><tr><th scope="col">Token</th><th scope="col" className="col-detail">Amount</th><th scope="col" className="col-price">Price</th><th scope="col" className="col-value">Value</th><th scope="col" className="col-share">Share</th></tr></thead>
           <tbody>
             {visible.map((g) => {
               const merged = g.holdings.length > 1;
@@ -171,11 +171,11 @@ export function TokensTable({ tokens, total, chainName, chainLogo, curl, sourceC
                         </span>
                       </span>
                     </td>
-                    <td className="hide-phone">{formatAmount(g.amount)}</td>
+                    <td className="col-detail">{formatAmount(g.amount)}</td>
                     {/* Amount × price = value, so an odd price stands out here */}
-                    <td className="hide-phone"><Price value={g.price} /></td>
-                    <td className="strong">{g.price === null ? <Unpriced /> : <Money value={g.value} />}</td>
-                    <td className="quiet hide-phone">{g.price === null ? <Unpriced /> : formatShare(g.value, total)}</td>
+                    <td className="col-price"><Price value={g.price} /></td>
+                    <td className="strong col-value">{g.price === null ? <Unpriced /> : <Money value={g.value} />}</td>
+                    <td className="quiet col-share">{g.price === null ? <Unpriced /> : formatShare(g.value, total)}</td>
                   </tr>
                   {merged && expanded && (
                     <tr className={highlightKey === g.key ? 'position-detail agent-focused-row' : 'position-detail'}>

@@ -31,14 +31,14 @@ function AssetRows({ title, rows }: { title: string; rows: PositionAsset[] }) {
       <div className="ledger-row ledger-head">
         <h3>{title}</h3>
         <span>Amount</span>
-        <span className="hide-phone">Price</span>
+        <span className="col-price">Price</span>
         <span>Value</span>
       </div>
       {rows.map((a, i) => (
         <div className="ledger-row" key={`${a.tokenId}:${i}`}>
           <span className="asset"><Logo src={a.logoUrl} label={a.symbol} /><span>{a.symbol}</span></span>
           <span className="quiet"><Amount value={a.amount} /></span>
-          <span className="quiet hide-phone"><Price value={a.price} /></span>
+          <span className="quiet col-price"><Price value={a.price} /></span>
           <span className="strong">{a.price === null ? <Unpriced /> : <Money value={a.value} />}</span>
         </div>
       ))}
@@ -85,7 +85,7 @@ export function PositionsTable({ positions, total, chainName, curl, sourceChain,
           <table className="wallet-table">
             {/* A position's Value is its net value; amounts and prices appear only in the expanded details, with headings in each group's title row */}
             <colgroup><col /><col className="c-value" /><col className="c-share" /></colgroup>
-            <thead><tr><th scope="col">Position</th><th scope="col">Value</th><th scope="col" className="hide-phone">Share</th></tr></thead>
+            <thead><tr><th scope="col">Position</th><th scope="col" className="col-value">Value</th><th scope="col" className="col-share">Share</th></tr></thead>
             <tbody>
               {visible.map((p) => {
                 const key = `${p.chain}:${p.poolId}`;
@@ -144,8 +144,8 @@ export function PositionsTable({ positions, total, chainName, curl, sourceChain,
                           </span>
                         </span>
                       </td>
-                      <td className="strong"><Money value={p.net} /></td>
-                      <td className="quiet hide-phone">{formatShare(p.net, total)}</td>
+                      <td className="strong col-value"><Money value={p.net} /></td>
+                      <td className="quiet col-share">{formatShare(p.net, total)}</td>
                     </tr>
                     {expanded && (
                       <tr className={highlightKey === key ? 'position-detail agent-focused-row' : 'position-detail'}>

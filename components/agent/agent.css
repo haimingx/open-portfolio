@@ -1,424 +1,38 @@
 /* Swiss Editorial Financial Ledger CSS for Open Portfolio Agent Surfaces.
    Sharp 0px/2px architectural geometry, 1px hairlines, monochrome ink/paper/wash tokens. */
 
-:root {
-  --agent-w: clamp(340px, 28vw, 460px);
-}
-
-@media (min-width: 768px) and (max-width: 1023px) {
-  :root {
-    --agent-w: clamp(300px, 34vw, 380px);
-  }
-}
-
 html.agent-overlay-open {
   overflow: hidden;
   overscroll-behavior: none;
 }
 
+/* Single continuous width constraint enforced purely in CSS (zero hydration flash, instant resize clamping). */
+.agent-shell {
+  --agent-min-w: 300px;
+  --agent-max-w: min(880px, calc(100% - 440px));
+  --agent-default-w: clamp(var(--agent-min-w), 28%, 460px);
+  --agent-w: clamp(
+    var(--agent-min-w),
+    var(--agent-user-w, var(--agent-default-w)),
+    var(--agent-max-w)
+  );
+  width: 100%;
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
+/* Nested `page` container so globals.css @container page rules govern both docked split-pane and full-width pages. */
 .agent-host {
   min-width: 0;
   overflow-x: clip;
-  transition: padding-right 180ms cubic-bezier(.2, .8, .2, 1);
-}
-
-.agent-host[data-resizing="true"] {
-  transition: none;
-}
-
-/* Docked split-pane (>= 768px): unified non-mobile Web/tablet layout with zero occlusion */
-@media (min-width: 768px) {
-  .agent-host.agent-open {
-    container: agent-pane / inline-size;
-    padding-right: var(--agent-w);
-    --gutter: max(clamp(16px, 2vw, 28px), calc(50% - 560px));
-  }
-
-  .agent-host.agent-open .compare-page {
-    --page-gutter: var(--gutter);
-  }
-
-  .agent-host.agent-open .top {
-    gap: 0 14px;
-  }
-
-  .agent-host.agent-open .top .mark,
-  .agent-host.agent-open .top .tools {
-    flex: none;
-  }
-
-  .agent-host.agent-open .top .tools {
-    flex-wrap: nowrap;
-    gap: 0 14px;
-  }
-
-  .agent-host.agent-open .top .context {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .agent-host.agent-open footer {
-    gap: 8px 16px;
-    font-size: 13px;
-  }
-
-  .agent-host.agent-open footer .credits {
-    justify-content: flex-end;
-    gap: 0 12px;
-  }
-
-  /* When the left host pane is narrower than 1168px (768..1567px default or wide drawer drag), stack section rails above full-width tables */
-  @container agent-pane (max-width: 1167px) {
-    .agent-host.agent-open .block {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: 16px;
-    }
-
-    .agent-host.agent-open .rail {
-      position: static;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 0 16px;
-    }
-
-    .agent-host.agent-open .rail .of {
-      display: none;
-    }
-
-    .agent-host.agent-open .vs-lead {
-      padding-top: 12px;
-    }
-
-    .agent-host.agent-open .vs-identity {
-      max-width: 100%;
-    }
-
-    .agent-host.agent-open .vs-stamp {
-      position: static;
-      grid-column: 1 / -1;
-      min-height: 32px;
-      font-size: 13px;
-    }
-  }
-
-  /* Trim Other-chains logo pile before it crowds numeric columns */
-  @container agent-pane (max-width: 920px) {
-    .agent-host.agent-open .others .chain-pile .chain-logo:nth-child(n+8) {
-      display: none;
-    }
-  }
-
-  /* Compact docked left pane (<= 760px: 768..1024px default & dragged-wide larger screens) */
-  @container agent-pane (max-width: 760px) {
-    .agent-host.agent-open .top {
-      gap: 0 10px;
-    }
-
-    .agent-host.agent-open .top .tools {
-      gap: 0 12px;
-      font-size: 15px;
-    }
-
-    .agent-host.agent-open .top .primary {
-      padding: 0 14px;
-    }
-
-    /* Fold brand wordmark to its crisp icon while scrolled/filtered context shares the bar */
-    .agent-host.agent-open .scrolled .top .mark.compact,
-    .agent-host.agent-open .has-filter .top .mark.compact {
-      min-width: 24px;
-    }
-
-    .agent-host.agent-open .scrolled .top .mark.compact .mark-text,
-    .agent-host.agent-open .has-filter .top .mark.compact .mark-text {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-
-    .agent-host.agent-open .top .context {
-      gap: 6px;
-      font-size: 14px;
-    }
-
-    .agent-host.agent-open .top .context .ens-name {
-      padding: 2px 6px;
-      font-size: 13px;
-    }
-
-    /* Collapse the empty .detail spacer in chain layers so names, $values, and % share align cleanly without truncation */
-    .agent-host.agent-open .layer .grid-row,
-    .agent-host.agent-open .others .grid-row {
-      grid-template-columns: minmax(0, 1fr) var(--col-value) var(--col-share);
-    }
-
-    .agent-host.agent-open .layer .grid-row .detail,
-    .agent-host.agent-open .others .grid-row .detail {
-      display: none;
-    }
-
-    .agent-host.agent-open .era .grid-row {
-      grid-template-columns: minmax(0, 1fr) var(--col-share);
-    }
-
-    .agent-host.agent-open .era .grid-row .value {
-      display: none;
-    }
-
-    .agent-host.agent-open .others .chain-pile .chain-logo:nth-child(n+6) {
-      display: none;
-    }
-
-    /* Scale hero typography proportionally with the left pane inline size */
-    .agent-host.agent-open .lead {
-      padding: 36px var(--gutter) 32px;
-      column-gap: 16px;
-    }
-
-    .agent-host.agent-open .lead > .lead-body {
-      column-gap: 16px;
-    }
-
-    .agent-host.agent-open .lead h1,
-    .agent-host.agent-open .lead .lead-heat {
-      font-size: clamp(44px, 10cqi, 72px);
-    }
-
-    .agent-host.agent-open .lead .note {
-      font-size: 16px;
-    }
-
-    /* Let Amount and Price size cleanly to actual content at 581..760px so long balances never collide, while Value and Share stay aligned with Layers */
-    .agent-host.agent-open .wallet-table {
-      font-size: 14px;
-      table-layout: auto;
-    }
-
-    .agent-host.agent-open .wallet-table th,
-    .agent-host.agent-open .wallet-table td {
-      padding-left: 12px;
-    }
-
-    .agent-host.agent-open .wallet-table th:nth-child(n+2),
-    .agent-host.agent-open .wallet-table td:nth-child(n+2) {
-      white-space: nowrap;
-    }
-
-    .agent-host.agent-open .wallet-table th:first-child,
-    .agent-host.agent-open .wallet-table td:first-child,
-    .agent-host.agent-open .wallet-table tr.position-detail td {
-      padding-left: var(--row-bleed);
-    }
-
-    .agent-host.agent-open .wallet-table col.c-detail,
-    .agent-host.agent-open .wallet-table col.c-price {
-      width: auto;
-    }
-
-    .agent-host.agent-open .wallet-table col.c-value {
-      width: var(--col-value);
-    }
-
-    .agent-host.agent-open .wallet-table col.c-share {
-      width: calc(var(--col-share) + var(--row-bleed));
-    }
-
-    .agent-host.agent-open .ledger-row {
-      grid-template-columns: minmax(0, 1fr) auto auto var(--col-value) calc(var(--col-share) - 16px);
-    }
-
-    .agent-host.agent-open .ledger-row > * + * {
-      padding-left: 12px;
-    }
-
-    .agent-host.agent-open .vs-lead {
-      gap: 0 16px;
-      padding: 12px var(--gutter) 32px;
-    }
-
-    .agent-host.agent-open .vs-figure {
-      font-size: clamp(28px, 7cqi, 64px);
-    }
-
-    .agent-host.agent-open .vs-facts {
-      gap: 6px;
-      font-size: clamp(13px, 2.4cqi, 17px);
-    }
-
-    .agent-host.agent-open .vs-layer {
-      gap: 8px;
-      padding: 0 14px 0 var(--page-gutter);
-      font-size: 14.5px;
-    }
-
-    .agent-host.agent-open .mirror .vs-layer {
-      padding: 0 var(--page-gutter) 0 14px;
-    }
-
-    .agent-host.agent-open .vs-rest .chain-pile .chain-logo:nth-child(n+5) {
-      display: none;
-    }
-
-    .agent-host.agent-open footer {
-      flex-wrap: wrap;
-      align-items: baseline;
-      height: auto;
-      gap: 6px 16px;
-      padding: 14px var(--gutter) 20px;
-    }
-  }
-
-  /* Tight docked left pane (<= 580px: 768..899px default & max-width drag across >= 768px) */
-  @container agent-pane (max-width: 580px) {
-    /* Hide brand wordmark text (keeping the logo icon) so Sections, Ask, VS, ThemeToggle, and Share stay single-line */
-    .agent-host.agent-open .top .mark.compact {
-      min-width: 24px;
-    }
-
-    .agent-host.agent-open .top .mark.compact .mark-text {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-
-    .agent-host.agent-open .top .tools {
-      gap: 0 10px;
-      font-size: 14.5px;
-    }
-
-    .agent-host.agent-open .top .primary {
-      padding: 0 12px;
-    }
-
-    .agent-host.agent-open .top .theme-toggle {
-      width: 28px;
-      height: 28px;
-    }
-
-    .agent-host.agent-open .lead-top {
-      column-gap: 12px;
-    }
-
-    .agent-host.agent-open .lead-top .identity {
-      gap: 8px;
-    }
-
-    .agent-host.agent-open .lead-top .ens-name {
-      padding: 3px 8px;
-      font-size: 15px;
-    }
-
-    .agent-host.agent-open .lead-top .addr {
-      gap: 4px;
-      font-size: 14px;
-    }
-
-    .agent-host.agent-open .lead-top .card-content {
-      gap: 14px;
-      font-size: 15px;
-    }
-
-    .agent-host.agent-open .lead .note {
-      font-size: 15px;
-    }
-
-    .agent-host.agent-open .layer .grid-row,
-    .agent-host.agent-open .others .grid-row {
-      grid-template-columns: minmax(0, 1fr) minmax(88px, auto) 68px;
-    }
-
-    .agent-host.agent-open .layer .grid-row > :nth-child(n+2),
-    .agent-host.agent-open .others .grid-row > :nth-child(n+2) {
-      padding-left: 10px;
-    }
-
-    /* Collapse TokensTable to clean 3-column (Token, Value, Share) matching PositionsTable and Layers with zero overflow */
-    .agent-host.agent-open .wallet-table col.c-value {
-      width: 88px;
-    }
-
-    .agent-host.agent-open .wallet-table col.c-share {
-      width: calc(68px + var(--row-bleed));
-    }
-
-    .agent-host.agent-open section[aria-label="Tokens"] .wallet-table col.c-detail,
-    .agent-host.agent-open section[aria-label="Tokens"] .wallet-table col.c-price,
-    .agent-host.agent-open section[aria-label="Tokens"] .wallet-table thead th:nth-child(2),
-    .agent-host.agent-open section[aria-label="Tokens"] .wallet-table thead th:nth-child(3),
-    .agent-host.agent-open section[aria-label="Tokens"] .wallet-table tbody tr:not(.position-detail) td:nth-child(2),
-    .agent-host.agent-open section[aria-label="Tokens"] .wallet-table tbody tr:not(.position-detail) td:nth-child(3) {
-      display: none;
-    }
-
-    .agent-host.agent-open .ledger {
-      padding: 12px;
-    }
-
-    .agent-host.agent-open .ledger-row {
-      grid-template-columns: minmax(0, 1fr) auto auto;
-    }
-
-    .agent-host.agent-open .ledger-row .hide-phone {
-      display: none;
-    }
-
-    .agent-host.agent-open .vs-identity,
-    .agent-host.agent-open .mirror .vs-identity {
-      flex-direction: column;
-      align-items: inherit;
-      gap: 0;
-    }
-
-    .agent-host.agent-open .vs-name-slot {
-      min-height: 28px;
-    }
-
-    .agent-host.agent-open .vs-layer .vs-chain-name {
-      display: none;
-    }
-
-    .agent-host.agent-open .vs-rest .chain-pile .chain-logo:nth-child(n+4) {
-      display: none;
-    }
-  }
-
-  /* Protect TopBar tools and popovers at the narrowest docked panes (768px default & max-drag <= 520px) */
-  @container agent-pane (max-width: 520px) {
-    .agent-host.agent-open .scrolled .top .context.summary {
-      display: none;
-    }
-
-    .agent-host.agent-open .has-filter .top .context.filter {
-      overflow-x: auto;
-    }
-
-    .agent-host.agent-open .has-filter .top .context.filter .wallet-id {
-      display: none;
-    }
-
-    .agent-host.agent-open .top .menu {
-      position: static;
-    }
-
-    .agent-host.agent-open .top .popover {
-      right: var(--gutter);
-    }
-  }
+  container: page / inline-size;
 }
 
 .agent-backdrop {
   display: none;
 }
 
-/* Full-height (100dvh) right-edge Assistant panel: docked seamless split on >= 768px, floating card on <= 767px */
+/* Full-height (100dvh) right-edge Assistant panel: native Flex + sticky split on >= 768px, floating card on <= 767px */
 @keyframes agent-float-in {
   from {
     opacity: 0;
@@ -444,15 +58,9 @@ html.agent-overlay-open {
 .agent-drawer {
   --agent-header-h: var(--topbar-h);
   --agent-sheet-h: 100dvh;
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 60;
-  width: var(--agent-w);
-  height: var(--agent-sheet-h);
   display: flex;
   flex-direction: column;
+  height: var(--agent-sheet-h);
   overflow: visible;
   overscroll-behavior: contain;
   background: var(--paper);
@@ -466,6 +74,26 @@ html.agent-overlay-open {
 
 .agent-drawer[data-resizing="true"] {
   animation: none;
+}
+
+/* Docked split-pane (>= 768px): Flex row preserves native window scrolling, sticky top bars, and hash anchors. */
+@media (min-width: 768px) {
+  .agent-shell {
+    display: flex;
+    align-items: flex-start;
+  }
+
+  .agent-host {
+    flex: 1 1 0;
+  }
+
+  .agent-drawer {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    flex: 0 0 var(--agent-w);
+    width: var(--agent-w);
+  }
 }
 
 /* Invisible left-edge drag handle on docked split-pane (>= 768px): zero chrome at rest, crisp 2px seam accent on hover/focus/drag */
@@ -524,6 +152,7 @@ html.agent-overlay-open {
       75dvh,
       calc(100dvh - var(--agent-inset) * 2 - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
     );
+    position: fixed;
     top: auto;
     left: var(--agent-inset);
     right: var(--agent-inset);
@@ -2158,11 +1787,6 @@ button.agent-strata-seg:hover {
   cursor: not-allowed;
 }
 
-/* Unify active TopBar text-btn underline (Sections, Ask AI, VS) */
-.text-btn[aria-expanded="true"] {
-  text-decoration-color: var(--ink);
-}
-
 /* Unified Swiss editorial Sections popover matching Ask AI ▾ */
 .popover.sections-popover {
   top: calc(100% + 6px);
@@ -2264,7 +1888,7 @@ button.agent-strata-seg:hover {
 .popover.compare-popover {
   top: calc(100% + 6px);
   z-index: 70;
-  width: min(296px, calc(100vw - var(--gutter) * 2));
+  width: min(296px, calc(100cqi - var(--gutter) * 2));
   margin-top: 0;
   padding: 0;
   border-radius: 0;
@@ -2566,27 +2190,10 @@ button.agent-strata-seg:hover {
   font-size: 12px;
 }
 
-@media (max-width: 385px) {
+@container page (max-width: 385px) {
   .ask-ai-split { gap: 0; }
   .ask-ai-caret { width: 14px; }
   .sections-trigger { gap: 2px; }
-}
-
-/* Preserve position asset alignment and health band colors when the toggle button wraps only the title */
-.asset.asset-top {
-  align-items: flex-start;
-}
-
-.health {
-  white-space: nowrap;
-}
-
-.health.critical {
-  color: var(--health-critical);
-}
-
-.health.low {
-  color: var(--health-low);
 }
 
 /* Editorial hover-reveal Ask micro-button snug right next to token symbol / protocol name */
@@ -2671,47 +2278,7 @@ button.agent-strata-seg:hover {
   }
 }
 
-/* Wallet table row-wash bleed: extends row box horizontally by --row-bleed while padding edge cells equally
-   so circular token/protocol icons stay pixel-locked (0px shift) and fully enclosed by hover/focus washes. */
-.wallet-table {
-  --row-bleed: clamp(8px, 1vw, 12px);
-  width: calc(100% + var(--row-bleed) * 2);
-  margin-inline: calc(var(--row-bleed) * -1);
-}
-
-.wallet-table col.c-share {
-  width: calc(var(--col-share) + var(--row-bleed));
-}
-
-.wallet-table th:first-child,
-.wallet-table td:first-child,
-.wallet-table tr.position-detail td {
-  padding-left: var(--row-bleed);
-}
-
-.wallet-table th:last-child,
-.wallet-table td:last-child,
-.wallet-table tr.position-detail td {
-  padding-right: var(--row-bleed);
-}
-
-@media (max-width: 760px) {
-  .wallet-table th:nth-last-child(2),
-  .wallet-table td:nth-last-child(2) {
-    padding-right: var(--row-bleed);
-  }
-}
-
-/* Focused & hovered table rows: unified soft neutral wash across parent + expanded detail row, zero left vertical bar */
-tbody tr,
-tr.position-detail .ledger {
-  transition: background-color .22s ease;
-}
-
-.wallet-table tbody tr:not(.position-detail):hover {
-  background: var(--wash);
-}
-
+/* Agent focus highlight: unified soft neutral wash across focused parent + expanded detail row, zero left vertical bar */
 .agent-focused-row,
 .agent-focused-row + tr.position-detail {
   background: color-mix(in srgb, var(--ink) 6%, var(--paper));
@@ -2731,7 +2298,6 @@ tr.position-detail.agent-focused-row .ledger {
     animation: none;
   }
 
-  .agent-host,
   .agent-resize-handle::after,
   .agent-row-ask,
   .agent-card-arrow,
@@ -2740,9 +2306,7 @@ tr.position-detail.agent-focused-row .ledger {
   .agent-step-trigger,
   .agent-step-chevron,
   .ask-ai-caret svg,
-  .sections-trigger svg,
-  tbody tr,
-  tr.position-detail .ledger {
+  .sections-trigger svg {
     transition: none;
   }
 }

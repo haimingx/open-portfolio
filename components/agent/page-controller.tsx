@@ -30,12 +30,11 @@ const AGENT_OPEN_STORAGE_KEY = 'op-agent-open';
 const AGENT_WIDTH_STORAGE_KEY = 'op-agent-width';
 const DESKTOP_DEFAULT_OPEN_MEDIA = '(min-width: 1280px)';
 const DESKTOP_DOCKED_MEDIA = '(min-width: 768px)';
-const NARROW_DOCKED_BREAKPOINT = 1024;
-export const MIN_NARROW_AGENT_WIDTH = 300;
-export const MIN_AGENT_WIDTH = 340;
+const DEFAULT_WIDTH_RATIO = 0.28;
+const DEFAULT_MAX_WIDTH = 460;
+export const MIN_AGENT_WIDTH = 300;
 export const MAX_AGENT_WIDTH = 880;
-export const MIN_HOST_WIDTH = 540;
-export const MIN_NARROW_HOST_WIDTH = 420;
+export const MIN_HOST_WIDTH = 440;
 
 function readStoredOpenPref(): '1' | '0' | null {
   try {
@@ -59,7 +58,7 @@ function readStoredAgentWidth(): number | null {
     const raw = window.localStorage.getItem(AGENT_WIDTH_STORAGE_KEY);
     if (!raw) return null;
     const parsed = Number(raw);
-    return Number.isFinite(parsed) && parsed >= MIN_NARROW_AGENT_WIDTH ? Math.round(parsed) : null;
+    return Number.isFinite(parsed) && parsed >= MIN_AGENT_WIDTH ? Math.round(parsed) : null;
   } catch {
     return null;
   }
@@ -81,40 +80,13 @@ function clearStoredAgentWidth(): void {
   }
 }
 
-export function getMinAgentWidth(viewportWidth: number): number {
-  return viewportWidth > 0 && viewportWidth < NARROW_DOCKED_BREAKPOINT
-    ? MIN_NARROW_AGENT_WIDTH
-    : MIN_AGENT_WIDTH;
-}
-
-export function getMinHostWidth(viewportWidth: number): number {
-  if (viewportWidth <= 0 || viewportWidth >= NARROW_DOCKED_BREAKPOINT) {
-    return MIN_HOST_WIDTH;
-  }
-  return Math.min(
-    MIN_HOST_WIDTH,
-    Math.max(MIN_NARROW_HOST_WIDTH, Math.round(viewportWidth * 0.55)),
-  );
-}
-
 export function getMaxAgentWidth(viewportWidth: number): number {
-  const minW = getMinAgentWidth(viewportWidth);
   if (viewportWidth <= 0) return MAX_AGENT_WIDTH;
-  const available = viewportWidth - getMinHostWidth(viewportWidth);
-  return Math.max(minW, Math.min(MAX_AGENT_WIDTH, available));
-}
-
-export function getDefaultDockedWidth(viewportWidth: number): number {
-  if (viewportWidth > 0 && viewportWidth < NARROW_DOCKED_BREAKPOINT) {
-    return Math.round(Math.min(380, Math.max(MIN_NARROW_AGENT_WIDTH, viewportWidth * 0.34)));
-  }
-  return Math.round(Math.min(460, Math.max(MIN_AGENT_WIDTH, viewportWidth * 0.28)));
+  return Math.max(MIN_AGENT_WIDTH, Math.min(MAX_AGENT_WIDTH, viewportWidth - MIN_HOST_WIDTH));
 }
 
 export function clampAgentWidth(raw: number, viewportWidth: number): number {
-  const minW = getMinAgentWidth(viewportWidth);
-  const maxW = getMaxAgentWidth(viewportWidth);
-  return Math.round(Math.min(maxW, Math.max(minW, raw)));
+  return Math.round(Math.min(getMaxAgentWidth(viewportWidth), Math.max(MIN_AGENT_WIDTH, raw)));
 }
 
 function subscribeViewport(cb: () => void): () => void {
@@ -235,18 +207,15 @@ export function PageControllerProvider({
     () => false,
   );
   const isOverlay = !isDockedDesktop;
-  const rawCustomWidth = customWidth !== undefined ? customWidth : storedWidth;
-  const effectiveCustomWidth =
-    isDockedDesktop && rawCustomWidth !== null
-      ? clampAgentWidth(rawCustomWidth, viewportWidth)
-      : null;
-  const minDockedWidth = getMinAgentWidth(viewportWidth);
+  const userWidth = customWidth !== undefined ? customWidth : storedWidth;
   const maxDockedWidth = getMaxAgentWidth(viewportWidth);
-  const defaultDesktopWidth = isDockedDesktop ? getDefaultDockedWidth(viewportWidth) : 360;
-  const currentWidth = effectiveCustomWidth ?? defaultDesktopWidth;
+  const defaultWidth = Math.round(
+    Math.min(DEFAULT_MAX_WIDTH, Math.max(MIN_AGENT_WIDTH, viewportWidth * DEFAULT_WIDTH_RATIO)),
+  );
+  const currentWidth = clampAgentWidth(userWidth ?? defaultWidth, viewportWidth);
 
   const handleResizeWidth = useCallback((nextWidth: number, commit: boolean) => {
-    const clamped = clampAgentWidth(nextWidth, window.innerWidth);
+    const clamped = clampAgentWidth(nextWidth, document.documentElement.clientWidth);
     setCustomWidth(clamped);
     if (commit) {
       writeStoredAgentWidth(clamped);
@@ -459,44 +428,42 @@ export function PageControllerProvider({
     [agentEnabled, isOpen, isStreaming, openAgent, closeAgent, toggleAgent, pageContext, focusedItem, registerAskButton],
   );
 
-  const sharedWidthStyle = useMemo<CSSProperties | undefined>(
+  // Pass user preference to CSS, where clamp() enforces [300px, min(880px, 100% - 440px)] synchronously without resize flash.
+  const shellWidthStyle = useMemo<CSSProperties | undefined>(
     () =>
-      effectiveCustomWidth !== null
-        ? ({ '--agent-w': `${effectiveCustomWidth}px` } as CSSProperties)
-        : undefined,
-    [effectiveCustomWidth],
+      userWidth !== null ? ({ '--agent-user-w': `${userWidth}px` } as CSSProperties) : undefined,
+    [userWidth],
   );
 
   return (
     <PageControllerContext.Provider value={value}>
       <div
-        className={isOpen ? 'agent-host agent-open' : 'agent-host'}
-        style={sharedWidthStyle}
+        className={isOpen ? 'agent-shell agent-open' : 'agent-shell'}
+        style={shellWidthStyle}
         data-resizing={isResizing ? 'true' : undefined}
       >
-        {children}
+        <div className="agent-host">{children}</div>
+        {agentEnabled && (
+          <AgentDrawer
+            open={isOpen}
+            isOverlay={isOverlay}
+            autoFocusNonce={autoFocusNonce}
+            pageContext={pageContext}
+            actionHandlers={actionHandlers}
+            pendingPrompt={pendingPrompt}
+            onConsumePendingPrompt={consumePendingPrompt}
+            onClose={closeAgent}
+            onStreamingChange={setStreamingState}
+            currentWidth={currentWidth}
+            minWidth={MIN_AGENT_WIDTH}
+            maxWidth={maxDockedWidth}
+            isResizing={isResizing}
+            onResizingChange={setIsResizing}
+            onResizeWidth={handleResizeWidth}
+            onResetWidth={handleResetWidth}
+          />
+        )}
       </div>
-      {agentEnabled && (
-        <AgentDrawer
-          open={isOpen}
-          isOverlay={isOverlay}
-          autoFocusNonce={autoFocusNonce}
-          pageContext={pageContext}
-          actionHandlers={actionHandlers}
-          pendingPrompt={pendingPrompt}
-          onConsumePendingPrompt={consumePendingPrompt}
-          onClose={closeAgent}
-          onStreamingChange={setStreamingState}
-          widthStyle={sharedWidthStyle}
-          currentWidth={currentWidth}
-          minWidth={minDockedWidth}
-          maxWidth={maxDockedWidth}
-          isResizing={isResizing}
-          onResizingChange={setIsResizing}
-          onResizeWidth={handleResizeWidth}
-          onResetWidth={handleResetWidth}
-        />
-      )}
     </PageControllerContext.Provider>
   );
 }
