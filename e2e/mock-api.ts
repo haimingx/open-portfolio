@@ -41,9 +41,14 @@ function invoke(body: { id: string; arguments: unknown[] }): unknown {
     return Object.fromEntries(CHAINS.map((c) => [c.id, Object.keys(BALANCES[c.evm_chain_id] ?? {})]));
   }
   if (body.id === 'openportfolio.chain_state') {
-    const chain = CHAINS.find((c) => c.id === body.arguments[1])!;
+    const [address, chainId] = body.arguments as [string, string];
+    const chain = CHAINS.find((c) => c.id === chainId)!;
     const held = Object.entries(BALANCES[chain.evm_chain_id] ?? {}).filter(([, raw]) => raw > 0n);
-    return { native: '0', tokens: Object.fromEntries(held.map(([token, raw]) => [token, raw.toString()])), prices: PRICES[chain.id] ?? {} };
+    // Keep Base under MIN_LAYER_SHARE on STORY_WALLET so Portfolio view also exercises the folded Other N chains pile.
+    const tokens = Object.fromEntries(
+      held.map(([token, raw]) => [token, address === STORY_WALLET && chain.id === 'base' ? (100n * 10n ** 6n).toString() : raw.toString()])
+    );
+    return { native: '0', tokens, prices: PRICES[chain.id] ?? {} };
   }
   // Every chain is worth the same at every mark.
   return { points: String(body.arguments[2]).split(',').map((time: string) => ({ time, value: 125 })), skipped: 0 };

@@ -63,7 +63,7 @@ a { color: inherit; text-decoration-line: underline; text-underline-offset: 3px;
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .num, table { font-variant-numeric: tabular-nums; }
 
-.top { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: nowrap; align-items: center; gap: 0 24px; height: var(--topbar-h); min-height: var(--topbar-h); max-height: var(--topbar-h); box-sizing: border-box; padding: 0 var(--gutter); background: var(--top-bg, var(--paper)); --pile-gap: var(--top-bg, var(--paper)); border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); transition: border-color .15s; }
+.top { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: nowrap; align-items: center; gap: 0 24px; height: var(--topbar-h); min-height: var(--topbar-h); max-height: var(--topbar-h); box-sizing: border-box; padding: 0 var(--gutter); background: var(--top-bg, var(--paper)); border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); transition: border-color .15s; }
 .scrolled .top, .top.scrolled, .has-filter .top { border-bottom-color: color-mix(in srgb, var(--ink) 14%, transparent); }
 .top .tools { margin-left: auto; align-items: center; }
 .context { display: none; align-items: center; gap: 10px; min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -192,7 +192,7 @@ a { color: inherit; text-decoration-line: underline; text-underline-offset: 3px;
 
 .layers { display: flex; flex-direction: column; }
 /* A layer's height is its share of the stack; the floor keeps small chains readable and tappable */
-.layer { display: block; width: 100%; height: calc(var(--layers-height) * var(--share)); min-height: var(--touch-target); font-size: 16px; --i: 0; padding: 0 var(--gutter); border: 0; background: var(--band); --pile-gap: var(--band); color: var(--text); text-align: left; cursor: pointer; transition: background-color .15s, filter .15s; }
+.layer { display: block; width: 100%; height: calc(var(--layers-height) * var(--share)); min-height: var(--touch-target); font-size: 16px; --i: 0; padding: 0 var(--gutter); border: 0; background: var(--band); color: var(--text); text-align: left; cursor: pointer; transition: background-color .15s, filter .15s; }
 .layer:hover { filter: brightness(.96); }
 /* The chain layers stay in the same cell, hidden, so they set the height and a story never moves what is below. */
 .layer-frame.story { display: grid; }
@@ -216,14 +216,15 @@ a { color: inherit; text-decoration-line: underline; text-underline-offset: 3px;
 .layer .grid-row { height: 100%; line-height: 1.1; }
 .name { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .layer .name { font-weight: 500; }
-.chain-logo { flex: none; border-radius: 50%; background: #FFFFFF; box-shadow: 0 0 0 1px rgba(11, 20, 16, .14); }
+/* Inset the white backing inside the circle edge so downscaled PNG alpha does not bleed a white rim, while keeping transparent cutouts like Base crisp white. */
+.chain-logo { flex: none; border-radius: 50%; background: radial-gradient(circle closest-side, #FFFFFF 0 86%, transparent 90%); }
+.chain-logo.monogram { background: var(--wash); box-shadow: inset 0 0 0 1px var(--rule); }
 .chain-pile { display: inline-flex; flex: none; }
-.chain-pile .chain-logo:not(:only-child) { box-shadow: 0 0 0 2px var(--pile-gap, var(--paper)); }
-.chain-pile .chain-logo + .chain-logo { margin-left: -6px; }
+.chain-pile .chain-logo + .chain-logo { margin-left: -5px; }
 
 .others .name, .era.deepest .name { color: var(--others-name, inherit); }
 .others:hover { filter: brightness(.96); }
-.others { display: block; width: 100%; min-height: var(--touch-target); padding: 0 var(--gutter); border: 0; border-bottom: 1px solid var(--others-rule, var(--rule)); background: var(--others-bg, none); color: var(--others-ink, var(--muted)); font-size: 16px; text-align: left; cursor: pointer; transition: filter .15s; --pile-gap: var(--others-ring, var(--paper)); }
+.others { display: block; width: 100%; min-height: var(--touch-target); padding: 0 var(--gutter); border: 0; border-bottom: 1px solid var(--others-rule, var(--rule)); background: var(--others-bg, none); color: var(--others-ink, var(--muted)); font-size: 16px; text-align: left; cursor: pointer; transition: filter .15s; }
 .others .grid-row { min-height: var(--touch-target); }
 .others[aria-pressed="true"] { font-weight: 500; }
 .chains-source { padding: 4px var(--gutter) 0; }
@@ -290,7 +291,7 @@ tbody tr:hover .position .strong { text-decoration: underline; text-underline-of
 .vs-chain { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .mirror .vs-chain { flex-direction: row-reverse; }
 .vs-chain-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.vs-rest { flex: none; --pile-gap: var(--band); }
+.vs-rest { flex: none; }
 .compare-panel { display: flex; flex-direction: column; justify-content: center; gap: 16px; min-width: 0; padding: 48px var(--gutter); background: var(--top-bg, var(--paper)); }
 .compare-panel h2 { margin: 0; font-size: 22px; font-weight: 500; letter-spacing: -.01em; }
 .compare-panel .field { max-width: 560px; }
@@ -445,7 +446,7 @@ footer p { margin: 0; max-width: 56ch; }
 .home aside { flex: 1 1 360px; min-height: 360px; display: flex; flex-direction: column; }
 .ranking { overflow: hidden; container: ranking / inline-size; flex: 1 1 420px; min-height: 480px; display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .ranking li { flex: var(--grow) 1 0; display: flex; min-height: 48px; }
-.rank-row { flex: 1; display: grid; grid-template-columns: 24px minmax(0, 1fr) 128px 32px 124px; align-items: center; gap: 0 14px; padding: 0 clamp(24px, 4vw, 48px); background: var(--band); color: var(--text); text-decoration: none; font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; transition: filter .15s; --pile-gap: var(--band); }
+.rank-row { flex: 1; display: grid; grid-template-columns: 24px minmax(0, 1fr) 128px 32px 124px; align-items: center; gap: 0 14px; padding: 0 clamp(24px, 4vw, 48px); background: var(--band); color: var(--text); text-decoration: none; font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; transition: filter .15s; }
 .rank-row:hover { filter: brightness(.96); }
 .rank-row:hover .addr-text { text-decoration: underline; text-underline-offset: 4px; }
 .rank-row:focus-visible { outline-offset: -3px; }

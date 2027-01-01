@@ -170,72 +170,85 @@ test.describe('wallet story on the page', () => {
     });
   }
 
-  test('matches chain pile cutout rings to era backgrounds across dark mode and light card styles', async ({ page }) => {
-    const hairline = 'rgba(11, 20, 16, 0.14) 0px 0px 0px 1px';
+  test('renders clean chain logos with direct overlap, no outer rings, and no white edge bleed', async ({ page }) => {
+    const expectCleanLogos = async (containerSelector: string) => {
+      const rows = await page.evaluate((selector) =>
+        [...document.querySelectorAll(`${selector} .name`)].map((nameEl) =>
+          [...nameEl.querySelectorAll('.chain-logo')].map((logoEl) => {
+            const style = getComputedStyle(logoEl);
+            return {
+              boxShadow: style.boxShadow,
+              bgColor: style.backgroundColor,
+              bgImage: style.backgroundImage,
+              marginLeft: style.marginLeft
+            };
+          })
+        ), containerSelector);
 
-    // Dark mode (explicit toggle): multi-chain era cutout matches its band color (never dark --paper), single-chain keeps 1px hairline.
-    await page.goto(`/${STORY_WALLET}?card=story`);
-    await expect(history(page).locator('.era')).toHaveCount(2);
-    await page.getByTestId('theme-toggle').click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      expect(rows.length).toBeGreaterThan(0);
+      for (const logos of rows) {
+        for (const [i, logo] of logos.entries()) {
+          expect(logo.boxShadow).toBe('none');
+          expect(logo.bgColor).toBe('rgba(0, 0, 0, 0)');
+          expect(logo.bgImage).toContain('radial-gradient(circle closest-side');
+          expect(logo.bgImage).toContain('rgb(255, 255, 255)');
+          expect(logo.bgImage).toContain('rgba(0, 0, 0, 0)');
+          if (i > 0) expect(logo.marginLeft).toBe('-5px');
+        }
+      }
+    };
 
-    const stackedEra = history(page).locator('.era').first();
-    const singleEra = history(page).locator('.era').nth(1);
-    await expect(stackedEra.locator('.chain-pile .chain-logo')).toHaveCount(2);
-    await expect(singleEra.locator('.chain-pile .chain-logo')).toHaveCount(1);
+    // Dark mode Story (vivid, fade, blend) and Portfolio Other chains across mobile and desktop viewports.
+    for (const viewport of [PHONE, DESKTOP]) {
+      await page.setViewportSize(viewport);
+      await page.goto(`/${STORY_WALLET}?card=story`);
+      await expect(history(page).locator('.era')).toHaveCount(2);
+      if (await page.locator('html').getAttribute('data-theme') !== 'dark') {
+        await page.getByTestId('theme-toggle').click();
+      }
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await expect(history(page).locator('.era').first().locator('.chain-pile .chain-logo')).toHaveCount(2);
+      await expect(history(page).locator('.era').nth(1).locator('.chain-pile .chain-logo')).toHaveCount(1);
+      await expectCleanLogos('section[aria-label="Wallet history by year"] .era');
+      await expectNoHorizontalScroll(page);
+    }
 
-    const darkBand = await stackedEra.evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(darkBand).not.toBe('rgb(14, 20, 18)');
-    const darkStackedShadows = await stackedEra
-      .locator('.chain-pile .chain-logo')
-      .evaluateAll((nodes) => nodes.map((n) => getComputedStyle(n).boxShadow));
-    expect(darkStackedShadows).toEqual([`${darkBand} 0px 0px 0px 2px`, `${darkBand} 0px 0px 0px 2px`]);
-
-    await expect(singleEra.locator('.chain-pile .chain-logo:only-child')).toHaveCSS('box-shadow', hairline);
-
-    // TopBar propagates its own background color into --pile-gap in dark mode.
-    const darkTopPileGap = await page.locator('.top').evaluate((el) => {
-      const style = getComputedStyle(el);
-      return { gap: style.getPropertyValue('--pile-gap').trim().toLowerCase(), paper: style.getPropertyValue('--paper').trim().toLowerCase() };
-    });
-    expect(darkTopPileGap.gap).toBe(darkTopPileGap.paper);
-
-    // Dark mode ignores light-mode fade/blend side backgrounds, keeping band-matched cutout rings.
     for (const style of ['story-fade', 'story-blend']) {
       await page.goto(`/${STORY_WALLET}?card=${style}`);
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-      const era = history(page).locator('.era').first();
-      const band = await era.evaluate((el) => getComputedStyle(el).backgroundColor);
-      await expect(era.locator('.chain-pile .chain-logo').first()).toHaveCSS('box-shadow', `${band} 0px 0px 0px 2px`);
+      await expectCleanLogos('section[aria-label="Wallet history by year"] .era');
     }
 
-    // Light mode: fade resolves --pile-gap to --stage-bg / --top-bg (#F4FBC4), blend stays a valid solid color (never none), vivid matches band.
+    // Dark mode Portfolio Other chains uses the same ringless logos and direct -5px overlap.
+    await page.goto(`/${STORY_WALLET}`);
+    await expect(page.locator('.others .chain-pile .chain-logo')).toHaveCount(2);
+    await expectCleanLogos('.others');
+
+    // Light mode Story (vivid and fade) and Portfolio Other chains keep the same clean treatment.
     await page.getByTestId('theme-toggle').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expectCleanLogos('.others');
 
-    await page.goto(`/${STORY_WALLET}?card=story-fade`);
-    const fadeEra = history(page).locator('.era').first();
-    const fadeStage = await page.locator('.stage').evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(fadeStage).toBe('rgb(244, 251, 196)');
-    await expect(fadeEra.locator('.chain-pile .chain-logo').first()).toHaveCSS('box-shadow', `${fadeStage} 0px 0px 0px 2px`);
-    await expect(fadeEra.locator('.chain-pile .chain-logo').nth(1)).toHaveCSS('box-shadow', `${fadeStage} 0px 0px 0px 2px`);
-    await expect(history(page).locator('.era').nth(1).locator('.chain-pile .chain-logo:only-child')).toHaveCSS('box-shadow', hairline);
+    for (const style of ['story', 'story-fade']) {
+      await page.goto(`/${STORY_WALLET}?card=${style}`);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+      await expectCleanLogos('section[aria-label="Wallet history by year"] .era');
+    }
 
-    // TopBar propagates --top-bg into --pile-gap in light mode.
-    const lightTopPileGap = await page.locator('.top').evaluate((el) => {
+    // Broken or missing chain logos fall back to a solid wash monogram with an inset rule hairline.
+    await page.route('https://static.chaintable.com/image/logo/base.png', (route) => route.fulfill({ status: 404 }));
+    await page.goto(`/${STORY_WALLET}`);
+    await expect(page.locator('.layer').first()).toBeVisible();
+    await tab(page, 'Story').click();
+    const monogram = history(page).locator('.chain-logo.monogram').first();
+    await expect(monogram).toBeVisible();
+    const fallback = await monogram.evaluate((el) => {
       const style = getComputedStyle(el);
-      return { gap: style.getPropertyValue('--pile-gap').trim().toLowerCase(), topBg: style.getPropertyValue('--top-bg').trim().toLowerCase() };
+      return { bgImage: style.backgroundImage, bgColor: style.backgroundColor, boxShadow: style.boxShadow };
     });
-    expect(lightTopPileGap.gap).toBe(lightTopPileGap.topBg);
-
-    await page.goto(`/${STORY_WALLET}?card=story-blend`);
-    const blendEra = history(page).locator('.era').first();
-    await expect(blendEra.locator('.chain-pile .chain-logo').first()).toHaveCSS('box-shadow', 'rgb(244, 251, 196) 0px 0px 0px 2px');
-
-    await page.goto(`/${STORY_WALLET}?card=story`);
-    const vividEra = history(page).locator('.era').first();
-    const vividBand = await vividEra.evaluate((el) => getComputedStyle(el).backgroundColor);
-    await expect(vividEra.locator('.chain-pile .chain-logo').first()).toHaveCSS('box-shadow', `${vividBand} 0px 0px 0px 2px`);
+    expect(fallback.bgImage).toBe('none');
+    expect(fallback.bgColor).not.toBe('rgba(0, 0, 0, 0)');
+    expect(fallback.boxShadow).toContain('0px 0px 0px 1px inset');
   });
 });
 
