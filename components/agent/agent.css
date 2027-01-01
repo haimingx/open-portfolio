@@ -549,6 +549,8 @@ html.agent-overlay-open {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .agent-msg-user {
@@ -568,6 +570,8 @@ html.agent-overlay-open {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 13.5px;
   line-height: 1.55;
 }
@@ -576,18 +580,52 @@ html.agent-overlay-open {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   word-break: break-word;
 }
 
 .agent-md h2,
 .agent-md h3,
-.agent-md h4 {
+.agent-md h4,
+.agent-md h5,
+.agent-md h6 {
   font-weight: 600;
-  margin-top: 4px;
+  line-height: 1.35;
+  letter-spacing: -.01em;
+  color: var(--ink);
+  margin-top: 6px;
+}
+
+.agent-md > :first-child {
+  margin-top: 0;
 }
 
 .agent-md h2 { font-size: 14.5px; }
 .agent-md h3 { font-size: 13.5px; }
+.agent-md h4 { font-size: 13px; }
+.agent-md h5 { font-size: 12.5px; }
+.agent-md h6 {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.agent-md hr {
+  width: 100%;
+  height: 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  margin: 6px 0;
+}
+
+.agent-md blockquote {
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--ink) 28%, var(--rule));
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 
 .agent-md ul,
 .agent-md ol {
@@ -600,9 +638,39 @@ html.agent-overlay-open {
 .agent-md ul { list-style: disc; }
 .agent-md ol { list-style: decimal; }
 
+.agent-md li > ul,
+.agent-md li > ol {
+  margin-top: 4px;
+}
+
+.agent-md ul ul { list-style: circle; }
+.agent-md ul ul ul { list-style: square; }
+
+.agent-md strong {
+  font-weight: 600;
+}
+
+.agent-md del {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.agent-md a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ink) 38%, transparent);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 120ms ease;
+}
+
+.agent-md a:hover {
+  text-decoration-color: var(--ink);
+}
+
 .agent-md code {
   padding: 1px 4px;
   border-radius: 2px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   background: var(--wash);
   border: 1px solid var(--rule);
@@ -615,6 +683,7 @@ html.agent-overlay-open {
   background: var(--wash);
   border: 1px solid var(--rule);
   overflow-x: auto;
+  max-width: 100%;
 }
 
 .agent-md pre code {
@@ -623,23 +692,49 @@ html.agent-overlay-open {
   background: none;
 }
 
-.agent-md-table {
+.agent-md-table-wrap {
   width: 100%;
-  font-size: 12px;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--rule);
+}
+
+.agent-md-table {
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
+  font-size: 12px;
+  line-height: 1.45;
+  border-collapse: collapse;
+  border: 0;
   font-variant-numeric: tabular-nums;
 }
 
 .agent-md-table th,
 .agent-md-table td {
-  padding: 5px 7px;
+  padding: 6px 9px;
   border-bottom: 1px solid var(--rule);
   text-align: left;
+  vertical-align: top;
+}
+
+.agent-md-table td {
+  max-width: 180px;
+}
+
+.agent-md-table code {
+  white-space: nowrap;
+}
+
+.agent-md-table tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .agent-md-table th {
   background: var(--wash);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 /* Quiet Claude/Cursor-style inline tool disclosure, vertical step rail, commentary & shimmer status */
@@ -2303,6 +2398,7 @@ tr.position-detail.agent-focused-row .ledger {
   .agent-card-arrow,
   .agent-card-row-btn,
   .agent-composer-box,
+  .agent-md a,
   .agent-step-trigger,
   .agent-step-chevron,
   .ask-ai-caret svg,
