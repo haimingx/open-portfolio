@@ -2010,6 +2010,10 @@
  "chattershield": [
   "eth"
  ],
+ "cheelee": [
+  "bsc",
+  "matic"
+ ],
  "chickenbonds": [
   "eth"
  ],
@@ -2048,6 +2052,10 @@
  ],
  "ciento": [
   "base"
+ ],
+ "circle_cctp": [
+  "sonic",
+  "xlayer"
  ],
  "citadao": [
   "eth"
@@ -10047,6 +10055,9 @@
   "opbnb",
   "sonic"
  ],
+ "stakewise": [
+  "eth"
+ ],
  "standard": [
   "avax",
   "eth",
@@ -11707,6 +11718,9 @@
   "base",
   "hood"
  ],
+ "veno": [
+  "cro"
+ ],
  "ventuals": [
   "hyper"
  ],
@@ -12317,7 +12331,8 @@
  ],
  "yieldbasis": [
   "arb",
-  "eth"
+  "eth",
+  "op"
  ],
  "yieldfarming": [
   "eth"
