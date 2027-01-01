@@ -33,10 +33,13 @@ export {
 } from './card-registry';
 
 export {
+  buildCompactChatRequestBody,
   extractCardsFromMessage,
   extractFollowupsFromMessages,
+  extractLatestUserMessage,
   useAgentChat,
   type AgentMessageView,
+  type OutgoingUserMessage,
   type UseAgentChatOptions,
   type UseAgentChatResult,
 } from './use-agent-chat';

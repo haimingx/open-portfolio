@@ -757,4 +757,106 @@ describe('createAgentRuntime', () => {
     expect(seenErrors).toHaveLength(1);
     expect((seenErrors[0] as Error).message).toBe('Connection terminated unexpectedly');
   });
+
+  it('rewinds model context and avoids duplicating the user message row when retrying a persisted user message id', async () => {
+    const store = new InMemorySessionStore();
+    let callCount = 0;
+
+    const mockModel = new MockLanguageModelV4({
+      provider: 'mock',
+      modelId: 'mock-retry',
+      doStream: async () => {
+        callCount += 1;
+        if (callCount === 1) {
+          return makeStream([
+            { type: 'stream-start', warnings: [] },
+            { type: 'text-start', id: 't1' },
+            { type: 'text-delta', id: 't1', delta: 'Turn 1 complete.' },
+            { type: 'text-end', id: 't1' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'stop' },
+              usage: MOCK_USAGE,
+            },
+          ]);
+        }
+        if (callCount === 2) {
+          return makeStream([
+            { type: 'stream-start', warnings: [] },
+            { type: 'text-start', id: 't2' },
+            { type: 'text-delta', id: 't2', delta: 'Partial interrupted reply.' },
+            {
+              type: 'error',
+              error: { message: 'The model provider did not return a valid completion' },
+            },
+            { type: 'text-end', id: 't2' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'error', raw: undefined },
+              usage: MOCK_USAGE,
+            },
+          ]);
+        }
+        return makeStream([
+          { type: 'stream-start', warnings: [] },
+          { type: 'text-start', id: 't3' },
+          { type: 'text-delta', id: 't3', delta: 'Recovered Turn 2 answer.' },
+          { type: 'text-end', id: 't3' },
+          {
+            type: 'finish',
+            finishReason: { unified: 'stop', raw: 'stop' },
+            usage: MOCK_USAGE,
+          },
+        ]);
+      },
+    });
+
+    const runtime = createAgentRuntime({
+      modelRegistry: createModelRegistry([
+        { id: 'mock-retry', provider: 'mock', model: mockModel, capabilities: {} },
+      ]),
+      sessionStore: store,
+      staticSystem: 'Test.',
+    });
+
+    const actor: Actor = { kind: 'anonymous', anonId: 'anon-retry' };
+
+    const turn1 = await runtime.runTurn({
+      actor,
+      message: { id: 'u-1', text: 'First question' },
+    });
+    await collectChunks(turn1.stream);
+    await turn1.done;
+
+    const failedTurn2 = await runtime.runTurn({
+      actor,
+      sessionId: turn1.sessionId,
+      message: { id: 'u-2', text: 'Second question' },
+    });
+    await collectChunks(failedTurn2.stream);
+    await failedTurn2.done;
+
+    // Client calls regenerate() and retries the same user message id u-2 without sending messages[].
+    const retriedTurn2 = await runtime.runTurn({
+      actor,
+      sessionId: turn1.sessionId,
+      message: { id: 'u-2', text: 'Second question' },
+    });
+    await collectChunks(retriedTurn2.stream);
+    await retriedTurn2.done;
+
+    // Model prompt on retry saw [system, u-1, a-1, u-2] — never duplicated u-2 or partial error output.
+    const retryPrompt = JSON.stringify(mockModel.doStreamCalls[2].prompt);
+    expect(retryPrompt).toContain('Turn 1 complete.');
+    expect(retryPrompt).not.toContain('Partial interrupted reply.');
+    const userPromptCount = mockModel.doStreamCalls[2].prompt.filter((m) => m.role === 'user').length;
+    expect(userPromptCount).toBe(2);
+
+    // Persisted session contains only ONE user message with id u-2 (preventing PK collisions on Postgres).
+    const saved = await store.getSessionWithMessages(turn1.sessionId, actor);
+    const u2Rows = saved?.messages.filter((m) => m.id === 'u-2') ?? [];
+    expect(u2Rows).toHaveLength(1);
+    const savedText = JSON.stringify(saved?.messages);
+    expect(savedText).toContain('Recovered Turn 2 answer.');
+  });
 });

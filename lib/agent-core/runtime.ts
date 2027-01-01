@@ -425,8 +425,24 @@ export function createAgentRuntime<TPageCtx = unknown, TServices = Record<string
     }
 
     // 3. Assemble system prompt and trimmed, UI-payload-free message history.
+    // On regenerate/retry of an already-persisted user turn (same message id), rewind model context
+    // before that turn and skip re-inserting the duplicate user row.
+    let existingUserIdx = -1;
+    if (userMessageId) {
+      for (let i = history.length - 1; i >= 0; i -= 1) {
+        if (history[i].role === 'user' && history[i].id === userMessageId) {
+          existingUserIdx = i;
+          break;
+        }
+      }
+    }
+    const isRetryingPersistedUser = existingUserIdx >= 0;
+    const modelHistory = isRetryingPersistedUser ? history.slice(0, existingUserIdx) : history;
+    const hasExistingIdCollision =
+      userMessageId !== undefined && history.some((m) => m.id === userMessageId);
+
     const systemPrompt = buildSystemPrompt(staticSystem, input.pageContext, formatPageContext);
-    const modelMessages = assembleModelMessages(history, userText, maxHistoryMessages);
+    const modelMessages = assembleModelMessages(modelHistory, userText, maxHistoryMessages);
     const resolvedModel = modelRegistry.resolve(input.model ?? defaultModel);
     const hooks = mergeHooks(config.hooks, input.hooks);
     const abortController = new AbortController();
@@ -435,7 +451,7 @@ export function createAgentRuntime<TPageCtx = unknown, TServices = Record<string
       : abortController.signal;
 
     const userStoredMessage: StoredMessage = {
-      id: userMessageId ?? generateId(),
+      id: userMessageId && !hasExistingIdCollision ? userMessageId : generateId(),
       role: 'user',
       parts: [{ type: 'text', text: userText }],
       createdAt: new Date().toISOString(),
@@ -615,16 +631,16 @@ export function createAgentRuntime<TPageCtx = unknown, TServices = Record<string
 
           let persisted = false;
           try {
-            await sessionStore.appendTurn(session.id, input.actor, [
-              userStoredMessage,
-              assistantStoredMessage,
-            ]);
+            const turnMessages = isRetryingPersistedUser
+              ? [assistantStoredMessage]
+              : [userStoredMessage, assistantStoredMessage];
+            await sessionStore.appendTurn(session.id, input.actor, turnMessages);
             persisted = true;
           } catch (error) {
             await reportError(error);
           }
 
-          if (persisted && history.length === 0 && !session.title && generateTitle && !isAborted) {
+          if (persisted && modelHistory.length === 0 && !session.title && generateTitle && !isAborted) {
             try {
               const title = (
                 await generateTitle({
