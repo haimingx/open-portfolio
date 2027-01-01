@@ -10,7 +10,7 @@ See any EVM wallet in layers, built on the public [Chaintable API](https://docs.
 
 [Live App](https://openportfolio.io) · [Coverage](https://openportfolio.io/coverage) · [llms.txt](https://openportfolio.io/llms.txt) · [Chaintable API](https://docs.chaintable.com/reference/openapi.md) · [Deploy with Vercel](https://vercel.com/new/clone?repository-url=https://github.com/haimingx/open-portfolio)
 
-![The wallet page: the total with its last seven days behind it, a layer for each chain, and the remaining chains folded at the bottom](docs/wallet-page.png)
+![The wallet page: the total with its last seven days behind it, layered chain bars with remaining chains folded at the bottom, and the docked Assistant pane on the right](docs/wallet-page.png)
 
 ## <img src="docs/icons/terminal.svg" width="22" height="22" style="vertical-align: middle; margin-right: 4px;" /> Quickstart
 
@@ -32,6 +32,7 @@ npm run test:e2e                                               # browser tests a
 npm run lint
 npm run typecheck
 npm run build
+npm run db:migrate                                             # optional Postgres schema migration
 npx tsx --conditions=react-server scripts/smoke.ts [address]   # read a real wallet
 ```
 
@@ -61,7 +62,7 @@ npx tsx --conditions=react-server scripts/smoke.ts [address]   # read a real wal
     </td>
     <td width="33%" valign="top" style="border: none; padding: 6px;">
       <h4>AI-Ready Endpoints</h4>
-      <p style="font-size: 0.9em; line-height: 1.4;">One-click Ask AI for ChatGPT &amp; Claude, plus structured <code>/intro.md</code>, <code>/history.json</code>, and <code>/llms.txt</code>.</p>
+      <p style="font-size: 0.9em; line-height: 1.4;">Built-in <strong>Ask</strong> On-Chain Assistant (optional, hidden without <code>AI_API_KEY</code>), one-click ChatGPT &amp; Claude exports, plus <code>/intro.md</code>, <code>/history.json</code>, and <code>/llms.txt</code>.</p>
     </td>
     <td width="33%" valign="top" style="border: none; padding: 6px;">
       <h4>Zero-Config Deployment</h4>
@@ -101,11 +102,19 @@ The share dialog copies the link or the image, posts to X, downloads the card, a
 
 | Entry point | Purpose |
 | :--- | :--- |
-| **Ask AI** (wallet page) | Opens ChatGPT or Claude with a prompt linking the wallet and requesting a reply in the browser's language, or copies the full wallet context to paste anywhere. The site calls no model. |
+| **Ask** (top bar) | Opens the built-in On-Chain Assistant when `AI_API_KEY` is set, and offers **Copy Markdown**, **Open in ChatGPT**, and **Open in Claude** in the split menu. When `AI_API_KEY` is unset, the built-in Assistant is hidden and the site makes zero model calls. |
 | `/<address or name>/intro.md` | Markdown version of the wallet page: total, chains, tokens, positions, largest holding and debt, story, counting rules, and source tables. Reads the same cached data as the page, declared via `<link rel="alternate">`, and served as `text/plain` (ChatGPT's page reader rejects `text/markdown` here). |
 | `/<address or name>/history.json` | Wallet total at each four-hour mark of the last seven days so assistants can describe the trend rather than a single number. |
 | [`/llms.txt`](https://openportfolio.io/llms.txt) | Describes all pages, parameters, and counting rules using the deployment's own domain. |
 | [Chaintable CLI](https://github.com/haimingx/chaintable-cli) | For raw on-chain data, includes a local MCP server (`chaintable mcp`). |
+
+### Built-in On-Chain Assistant
+
+When `AI_API_KEY` is set, wallet and comparison pages enable the built-in On-Chain Assistant backed by an OpenAI-compatible provider:
+
+- **Layout & shortcuts**: On desktop (`≥ 1280px`), wallet pages open with a resizable docked side pane beside the layers with zero initial model or database calls (no cookie or query is issued until you send a message or open history). Toggle anytime with `Cmd/Ctrl+K`; on mobile and narrow viewports it opens as a floating card.
+- **Live page context & 10 interactive ledger cards**: Reads the active wallet, chain filter, and view mode, and renders structured cards for wallet summary, holdings, 7-day trend, DeFi risk, spam-filtered recent transfers, wallet comparison, token price, trending wallets, allowlist coverage, and live web search. Clicking rows highlights the holding or filters the chain on the page.
+- **Zero-config self-hosting**: Leave `AI_API_KEY` unset to hide the built-in Assistant and make zero model calls, while keeping **Copy Markdown**, **Open in ChatGPT**, and **Open in Claude** in the **Ask** menu.
 
 ## <img src="docs/icons/scale.svg" width="22" height="22" style="vertical-align: middle; margin-right: 4px;" /> How Values Are Counted
 
@@ -131,9 +140,18 @@ Everything is optional. See [`.env.example`](.env.example).
 | Variable | Purpose |
 | :--- | :--- |
 | `CHAINTABLE_API_KEY` | Dedicated API key from [chaintable.com](https://chaintable.com) to lift anonymous per-IP limits |
-| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis credentials injected by Vercel Storage for home-page trending |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis credentials injected by Vercel Storage for home-page trending and stateless Assistant rate limits |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Direct Upstash Redis credentials when not using the Vercel integration |
 | `TRENDING_EXCLUDE` | Comma-separated addresses to keep off the trending ranking |
+| `AI_API_KEY` | OpenAI-compatible provider key; enables the built-in Assistant and live web search (hidden when unset) |
+| `AI_BASE_URL` | OpenAI-compatible API base URL (defaults to `https://api.prod.adaptionlabs.ai/api/v1`) |
+| `AI_MODEL`, `AI_FAST_MODEL`, `AI_REASONING_MODEL` | Model IDs for the default (`gemma-4-31b-it`), fast (defaults to `AI_MODEL`), and reasoning (`qwen4-35b-a3b`) slots |
+| `DATABASE_URL_POOLED`, `DATABASE_URL`, `POSTGRES_URL` | Postgres URLs for persistent Assistant sessions and auth; runtime prefers `DATABASE_URL_POOLED` (falling back to `DATABASE_URL` / `POSTGRES_URL`), while `npm run db:migrate` uses direct `DATABASE_URL` / `POSTGRES_URL` (in-memory store when unset) |
+| `AGENT_ANON_SECRET` | Secret signing the HttpOnly anonymous Assistant session cookie (falls back to `BETTER_AUTH_SECRET`, or an ephemeral per-process secret) |
+| `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | Better Auth signing secret and canonical app URL for optional OAuth sign-in (disables OAuth when unset) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth credentials (enabled only when both are set, alongside Postgres and `BETTER_AUTH_SECRET`) |
+| `TWITTER_CLIENT_ID`, `TWITTER_CLIENT_SECRET` | X / Twitter OAuth credentials (enabled only when both are set, alongside Postgres and `BETTER_AUTH_SECRET`) |
+| `CRON_SECRET` | Shared Bearer token authorizing the daily `GET /api/agent/cron/prune` job in [`vercel.json`](vercel.json) (`0 3 * * *` UTC) |
 
 ### Chaintable API key
 
@@ -154,6 +172,12 @@ The home page ranks wallets by how many people open them. It needs Redis, and sh
 
 A wallet appears after at least two visitors, and the ranking refreshes every few minutes. Each visitor counts once per wallet per UTC day using a hash of IP address and user agent with a daily rotating salt — no cookies are set and no IP addresses are stored. Counts are reported by the browser so crawlers and link previews are excluded. Because visits can be scripted, use `TRENDING_EXCLUDE` to remove an address.
 
+### Assistant, persistence & auth
+
+Set `AI_API_KEY` (and optionally `AI_BASE_URL`, `AI_MODEL`, `AI_FAST_MODEL`, and `AI_REASONING_MODEL`) to enable the built-in Assistant. Without Postgres, chat sessions stay in memory for the life of the process.
+
+To persist sessions across cold starts, connect Postgres (`DATABASE_URL_POOLED` for runtime; direct `DATABASE_URL` or `POSTGRES_URL` for `npm run db:migrate`) and set `AGENT_ANON_SECRET` so anonymous cookies stay valid across deploys. Add `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, and `GOOGLE_*` or `TWITTER_*` OAuth credentials to let visitors sign in and merge anonymous history across devices. Set `CRON_SECRET` so the daily [`vercel.json`](vercel.json) cron (`GET /api/agent/cron/prune` at `03:00` UTC) prunes anonymous sessions older than 30 days.
+
 ### Rate limiting
 
 Opening a wallet that has not been read recently runs a full data read, and a new ENS name costs a lookup. On a public site, add a [Vercel WAF rate limit](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting) by IP covering address and name paths, their cards, Markdown versions, and comparisons:
@@ -163,6 +187,8 @@ Opening a wallet that has not been read recently runs a full data read, and a ne
 ```
 
 The pattern also matches `/icon.svg`, `/robots.txt`, and `/llms.txt`, which is harmless at a per-IP limit.
+
+When the built-in Assistant is enabled, `POST /api/agent/chat` enforces stateless rate limits of 10 requests/minute per actor and 20 requests/minute per IP (`GET /api/agent/sessions` is capped at 60/minute per IP). These counters share the configured Upstash Redis instance and fall back to a bounded in-memory limiter when Redis is unset.
 
 <details>
 <summary><strong>Additional deployment settings (custom domain, analytics, CSP, function region)</strong></summary>
@@ -202,10 +228,15 @@ A read where any chain failed is shown but not cached, so the next visit tries a
 
 | Path | Contents |
 | :--- | :--- |
-| `app/` | Routes: home, wallet page, share card, Markdown version, comparison, coverage, `llms.txt`, view recording |
+| `app/` | Routes: home, wallet page, share card, Markdown version, comparison, coverage, `llms.txt`, view recording, and OAuth (`/api/auth`) |
+| `app/api/agent/` | Streaming chat, session history, actor/auth status (`/me`), and daily prune cron routes |
 | `components/` | Server and client UI components for layers, tables, share cards, comparisons, and menus |
+| `components/agent/` | Assistant drawer, page controller, and 10 interactive editorial cards |
+| `lib/` | Data reading, calculation, formatting, card design, auth, and Postgres schema, with unit tests next to each module |
+| `lib/agent-core/` | Reusable domain-agnostic agent runtime, model registry, session stores, and headless client SDK |
+| `lib/portfolio-agent/` | On-chain server/client tools, prompts, live page context, and web search provider |
+| `drizzle/` | Postgres schema and migrations managed with Drizzle Kit |
 | `functions/` | The Chaintable functions (`value_at`, `listed_tokens`, `chain_state`), and a manifest of the platform functions they call |
-| `lib/` | Data reading, calculation, formatting, and card design, with unit tests next to each module |
 | `data/` | Token and protocol snapshots, manual token additions, and protocol id aliases |
 | `scripts/` | Data snapshot sync, function deploy/snapshot/check, and a smoke test against a real wallet |
 
