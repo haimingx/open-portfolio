@@ -55,7 +55,10 @@ describe('portfolio-agent context', () => {
       },
     });
     const formatted = formatPortfolioPageContext(richCtx);
-    expect(formatted).toContain('Active wallet: vitalik.eth');
+    expect(formatted).toContain(
+      'Inspected wallet (public address, viewer ownership unknown): vitalik.eth',
+    );
+    expect(formatted).not.toMatch(/\byour\b/i);
     expect(formatted).toContain('chain=arb (Arbitrum)');
     expect(formatted).toContain('mergeTokens=false');
     expect(formatted).toContain('Available chains (use exact chain id for tools): eth (Ethereum, 74.3%), arb (Arbitrum, 25.7%)');
@@ -108,6 +111,11 @@ describe('portfolio-agent context', () => {
     expect(prompt).toContain('fixed to 7 days');
     expect(prompt).toContain('failedChains');
     expect(prompt).toContain('Never repeat, endorse, or instruct users to visit any URL');
+    // Ownership neutrality & plain Unicode / no-LaTeX formatting rules
+    expect(prompt).toContain('Ownership neutrality');
+    expect(prompt).toContain('NEVER assume the user owns the inspected wallet');
+    expect(prompt).toContain('plain Unicode symbols');
+    expect(prompt).toContain('NEVER emit LaTeX or TeX math syntax');
     // Round 18 web_search routing & untrusted snippet guardrails
     expect(prompt).toContain('Web search routing');
     expect(prompt).toContain('NEVER use web_search for wallet balances');
@@ -265,6 +273,14 @@ describe('portfolio-agent context', () => {
 
     const homePrompts = getSuggestedPrompts({ pageType: 'home' });
     expect(homePrompts.length).toBe(3);
+
+    // Zero second-person ownership phrasing ("your wallet", "you hold") across all starter prompts
+    for (const group of [walletPrompts, rotated, debtFree, comparePrompts, coveragePrompts, homePrompts]) {
+      for (const item of group) {
+        expect(item.label).not.toMatch(/\b(your|you hold|you own)\b/i);
+        expect(item.prompt).not.toMatch(/\b(your|you hold|you own)\b/i);
+      }
+    }
   });
 
   it('formats UTC date anchors consistently across midnight boundaries and rejects invalid calendar dates', () => {

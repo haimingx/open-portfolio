@@ -318,25 +318,33 @@ describe('portfolio server tools (8 Dual-Output tools)', () => {
       data: { cardType: 'value-trend', payload: expect.objectContaining({ points: expect.any(Array) }) },
     });
 
-    // 5. compare_wallets (computes sharedTokens + DeFi risk stats + per-side asOf)
+    // 5. compare_wallets (computes sharedTokens + DeFi risk stats + per-side asOf; strips UI-only path from llmView)
     const cmp = (await tools.compare_wallets.execute!({}, execOpts)) as {
       sharedChains: string[];
       sharedTokens: Array<{ symbol: string; firstValueUsd: number; secondValueUsd: number }>;
-      first: { asOf: string; positionCount: number; criticalCount: number; debtRatioPct: number };
-      second: { asOf: string; positionCount: number; criticalCount: number; debtRatioPct: number };
+      first: { asOf: string; positionCount: number; criticalCount: number; debtRatioPct: number; path?: string };
+      second: { asOf: string; positionCount: number; criticalCount: number; debtRatioPct: number; path?: string };
       verdict: { value: number };
     };
     expect(cmp.sharedChains).toEqual(['eth']);
     expect(cmp.sharedTokens[0]).toMatchObject({ symbol: 'USDC' });
     expect(cmp.first.asOf).toBe('2026-01-01T00:00:00.000Z');
     expect(cmp.second.asOf).toBe('2026-01-01T00:00:00.000Z');
+    expect(cmp.first.path).toBeUndefined();
+    expect(cmp.second.path).toBeUndefined();
     expect(cmp.first.positionCount).toBe(1);
     expect(cmp.first.criticalCount).toBe(1);
     expect(cmp.second.positionCount).toBe(0);
     expect(cmp.verdict.value).toBe(1);
     expect(emitted.filter((e) => e.type === 'data-ui-card').at(-1)).toMatchObject({
       type: 'data-ui-card',
-      data: { cardType: 'wallet-compare' },
+      data: {
+        cardType: 'wallet-compare',
+        payload: expect.objectContaining({
+          first: expect.objectContaining({ path: 'alice.eth' }),
+          second: expect.objectContaining({ path: 'bob.eth' }),
+        }),
+      },
     });
 
     // 6. check_token_coverage
@@ -387,6 +395,7 @@ describe('portfolio server tools (8 Dual-Output tools)', () => {
     expect(ethPrice.source).toBe('market');
     expect(ethPrice.priceUsd).toBe(1628.98);
     expect(ethPrice.change24hPct).toBeCloseTo(3.72, 1);
+    expect('logoUrl' in ethPrice).toBe(false);
     expect(emitted.filter((e) => e.type === 'data-ui-card').at(-1)).toMatchObject({
       type: 'data-ui-card',
       data: {
@@ -605,6 +614,12 @@ describe('portfolio client tools (6 fire-and-forget actions)', () => {
 
     await expect(
       tools.ui_switch_mode.execute!({ mode: 'invalid' }, execOpts),
+    ).rejects.toBeInstanceOf(ToolInputValidationError);
+    await expect(
+      tools.ui_filter_chain.execute!({ chain: 'x'.repeat(33) }, execOpts),
+    ).rejects.toBeInstanceOf(ToolInputValidationError);
+    await expect(
+      tools.ui_focus_item.execute!({ kind: 'token', key: 'k'.repeat(121) }, execOpts),
     ).rejects.toBeInstanceOf(ToolInputValidationError);
 
     // ui_navigate rejects traversal, protocol-relative URLs, and arbitrary non-EVM/ENS strings

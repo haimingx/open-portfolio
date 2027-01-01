@@ -12,8 +12,20 @@ import type { PortfolioPageContext } from '../../context';
 import { sanitizeSymbol, sanitizeUntrustedLabel } from './shared';
 
 const inputSchema = z.object({
-  first: z.string().trim().min(1).optional().describe('First wallet address or ENS; defaults to active page wallet.'),
-  second: z.string().trim().min(1).optional().describe('Second wallet address or ENS; defaults to compare page second wallet.'),
+  first: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('First public wallet address or ENS; defaults to the currently inspected page wallet.'),
+  second: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('Second public wallet address or ENS; defaults to the compared page wallet.'),
 });
 
 export const compareWalletsTool = defineServerTool<
@@ -148,8 +160,17 @@ export const compareWalletsTool = defineServerTool<
       onlySecondTopTokens,
     };
 
+    const { path: _firstPath, ...firstLlm } = result.first;
+    const { path: _secondPath, ...secondLlm } = result.second;
+    void _firstPath;
+    void _secondPath;
+
     return {
-      llmView: result,
+      llmView: {
+        ...result,
+        first: firstLlm,
+        second: secondLlm,
+      },
       uiCard: {
         type: 'wallet-compare',
         title: `${result.first.label} vs ${result.second.label}`,
