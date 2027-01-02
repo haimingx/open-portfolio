@@ -1,6 +1,14 @@
-import { DecorLayers } from '@/components/decor-layers';
-import { Landing } from '@/components/landing';
+import { StatusPage } from '@/components/status-page';
 
 export default function NotFound() {
-  return <Landing heading={<h1>Page not found</h1>} lede="Check the link, or enter a wallet address." aside={<DecorLayers />} />;
+  return (
+    <StatusPage
+      eyebrow="404 · NOT FOUND"
+      title="Page not found"
+      description="This link does not match an active page. Check the address, return home, or inspect any wallet below."
+      primaryHref="/"
+      primaryLabel="Back to Home"
+      showAddressLookup
+    />
+  );
 }
