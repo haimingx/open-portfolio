@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { curve, nearest, plot, X, Y } from '@/lib/curve';
 import { formatMoney, formatStamp } from '@/lib/format';
+import type { HistoryPoint } from '@/lib/types';
 import { useHistory } from '@/lib/use-history';
 
 const shift = (value: number, from: number) => `${value >= from ? '+' : '−'}${Math.abs((value / from - 1) * 100).toFixed(1)}%`;
@@ -13,8 +14,23 @@ const FLIP_BELOW = 55;
 
 // The seven-day trend drawn behind the total and the lines that explain it. Pointing at the block reads out one mark: the
 // line itself is decoration, so assistive technology gets the trend in words instead of the figure.
-export function ValueCurve({ address, name, mirror = false }: { address: string; name: string | null; mirror?: boolean }) {
-  const points = useHistory(address);
+export function ValueCurve({
+  address,
+  name,
+  mirror = false,
+  initialPoints,
+}: {
+  address?: string;
+  name: string | null;
+  mirror?: boolean;
+  initialPoints?: readonly HistoryPoint[];
+}) {
+  // Server-resolved pages pass initialPoints directly so they never trigger a redundant client /history.json read.
+  const fetchedPoints = useHistory(initialPoints === undefined ? (address ?? null) : null);
+  const points = useMemo(
+    () => (initialPoints !== undefined ? [...initialPoints] : fetchedPoints),
+    [initialPoints, fetchedPoints],
+  );
   const box = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<number | null>(null);
 
