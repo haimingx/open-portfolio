@@ -203,28 +203,34 @@ export function AgentMessages({
         }
 
         const isLastMessage = msgIdx === messagesWithCards.length - 1;
+        const isMessageStreaming = isLastMessage && isStreaming;
         const { segments, hasAnyTool, hasActiveTool, hasAnswerText } = buildTimeline(message);
         const visibleCards = dedupeCards(cards);
-        const isTrailingReasoningLive =
-          isLastMessage &&
-          isStreaming &&
-          segments[segments.length - 1]?.kind === 'reasoning';
-        const showEmptyThinking = isLastMessage && isStreaming && segments.length === 0;
+        const dataCards = visibleCards.filter((card) => card.cardType !== 'web-sources');
+        const citationCards = visibleCards.filter((card) => card.cardType === 'web-sources');
+        const preAnswerSegments = segments.filter((seg) => seg.kind !== 'answer');
+        const answerSegments = segments.filter((seg) => seg.kind === 'answer');
+        const lastSegment = segments[segments.length - 1];
+        const liveReasoningId =
+          isMessageStreaming && lastSegment?.kind === 'reasoning' ? lastSegment.id : null;
+        const isTrailingReasoningLive = liveReasoningId !== null;
+        const showEmptyThinking = isMessageStreaming && segments.length === 0;
         const showSynthesizing =
-          isLastMessage &&
-          isStreaming &&
+          isMessageStreaming &&
           hasAnyTool &&
           !hasActiveTool &&
           !hasAnswerText &&
           !isTrailingReasoningLive;
+        // Defer citation cards during active streaming until answer text arrives so links never float below empty prose.
+        const showCitationCards =
+          citationCards.length > 0 && (hasAnswerText || !isMessageStreaming);
 
         return (
           <div className="agent-msg agent-msg-assistant" key={message.id} data-role="assistant">
-            {segments.map((seg, segIdx) => {
+            {preAnswerSegments.map((seg) => {
               if (seg.kind === 'reasoning') {
                 if (!seg.text.trim()) return null;
-                const isLiveReasoning =
-                  isTrailingReasoningLive && segIdx === segments.length - 1;
+                const isLiveReasoning = seg.id === liveReasoningId;
                 return (
                   <details
                     key={seg.id}
@@ -341,8 +347,12 @@ export function AgentMessages({
                 );
               }
 
-              return <SafeMarkdown key={seg.id} content={seg.text} />;
+              return null;
             })}
+
+            {dataCards.map((card) => (
+              <AgentCardRenderer key={card.cardId} card={card} registry={cardRegistry} />
+            ))}
 
             {showEmptyThinking && (
               <div
@@ -366,9 +376,14 @@ export function AgentMessages({
               </div>
             )}
 
-            {visibleCards.map((card) => (
-              <AgentCardRenderer key={card.cardId} card={card} registry={cardRegistry} />
+            {answerSegments.map((seg) => (
+              <SafeMarkdown key={seg.id} content={seg.text} />
             ))}
+
+            {showCitationCards &&
+              citationCards.map((card) => (
+                <AgentCardRenderer key={card.cardId} card={card} registry={cardRegistry} />
+              ))}
           </div>
         );
       })}

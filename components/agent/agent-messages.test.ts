@@ -3,32 +3,48 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
   createCardRegistry,
+  type AgentCardPart,
   type AgentMessageView,
   type AgentUIMessage,
+  type CardRegistry,
 } from '@/lib/agent-core/client';
 import { AgentMessages } from './agent-messages';
 
 const EMPTY_REGISTRY = createCardRegistry({});
 
+const TEST_CARD_REGISTRY = createCardRegistry({
+  'wallet-summary': ({ card }) =>
+    createElement('div', { 'data-card-type': 'wallet-summary' }, card.title ?? 'Wallet Summary'),
+  'value-trend': ({ card }) =>
+    createElement('div', { 'data-card-type': 'value-trend' }, card.title ?? 'Value Trend'),
+  'web-sources': ({ card }) =>
+    createElement('div', { 'data-card-type': 'web-sources' }, card.title ?? 'Web Sources'),
+});
+
 function makeView(
   id: string,
   role: 'user' | 'assistant',
   parts: AgentUIMessage['parts'],
+  cards: AgentCardPart[] = [],
 ): AgentMessageView {
   return {
     message: { id, role, parts } as AgentUIMessage,
-    cards: [],
+    cards,
   };
 }
 
 function renderMessages(
   messagesWithCards: AgentMessageView[],
-  options?: { isStreaming?: boolean; status?: 'submitted' | 'streaming' | 'ready' | 'error' },
+  options?: {
+    isStreaming?: boolean;
+    status?: 'submitted' | 'streaming' | 'ready' | 'error';
+    cardRegistry?: CardRegistry;
+  },
 ): string {
   return renderToStaticMarkup(
     createElement(AgentMessages, {
       messagesWithCards,
-      cardRegistry: EMPTY_REGISTRY,
+      cardRegistry: options?.cardRegistry ?? EMPTY_REGISTRY,
       isStreaming: options?.isStreaming ?? false,
       status: options?.status,
     }),
@@ -154,5 +170,150 @@ describe('AgentMessages reasoning status label transitions', () => {
 
     expect(html.match(/<span>Thought<\/span>/g) ?? []).toHaveLength(1);
     expect(html.match(/<span>Thinking\u2026<\/span>/g) ?? []).toHaveLength(1);
+  });
+});
+
+describe('AgentMessages chronological card ordering', () => {
+  const toolPart = {
+    type: 'tool-get_value_history',
+    toolCallId: 'tc-trend-1',
+    state: 'output-available',
+    input: {},
+    output: { pointsCount: 42 },
+  } as unknown as AgentUIMessage['parts'][number];
+
+  const webToolPart = {
+    type: 'tool-web_search',
+    toolCallId: 'tc-web-1',
+    state: 'output-available',
+    input: { query: 'Ethereum Pectra' },
+    output: { count: 2 },
+  } as unknown as AgentUIMessage['parts'][number];
+
+  const trendCard: AgentCardPart = {
+    cardId: 'card-trend-1',
+    cardType: 'value-trend',
+    title: '7-Day Value Trend',
+    payload: {},
+  };
+
+  const summaryCard: AgentCardPart = {
+    cardId: 'card-summary-1',
+    cardType: 'wallet-summary',
+    title: 'Wallet Summary',
+    payload: {},
+  };
+
+  const webSourcesCard: AgentCardPart = {
+    cardId: 'card-sources-1',
+    cardType: 'web-sources',
+    title: 'Web Sources',
+    payload: {},
+  };
+
+  it('renders pre-answer timeline -> data cards -> SafeMarkdown answer -> web-sources citation card', () => {
+    const html = renderMessages(
+      [
+        makeView('u1', 'user', [{ type: 'text', text: 'Summarize 7-day trend and latest news' }]),
+        makeView(
+          'a1',
+          'assistant',
+          [
+            { type: 'reasoning', text: 'Fetch 7-day value curve and latest Ethereum context.' },
+            { type: 'text', text: 'Checking 7-day valuation and recent updates.' },
+            toolPart,
+            webToolPart,
+            { type: 'text', text: 'Net worth rose 4.2% over the past week alongside upgrade momentum.' },
+          ],
+          [webSourcesCard, summaryCard, trendCard],
+        ),
+      ],
+      { isStreaming: false, status: 'ready', cardRegistry: TEST_CARD_REGISTRY },
+    );
+
+    const reasoningIdx = html.indexOf('data-testid="agent-reasoning"');
+    const commentaryIdx = html.indexOf('data-testid="agent-commentary"');
+    const toolsIdx = html.indexOf('data-testid="agent-tools-details"');
+    const summaryCardIdx = html.indexOf('data-card-type="wallet-summary"');
+    const trendCardIdx = html.indexOf('data-card-type="value-trend"');
+    const answerIdx = html.indexOf('class="agent-md"');
+    const sourcesCardIdx = html.indexOf('data-card-type="web-sources"');
+
+    expect(reasoningIdx).toBeGreaterThan(-1);
+    expect(commentaryIdx).toBeGreaterThan(reasoningIdx);
+    expect(toolsIdx).toBeGreaterThan(commentaryIdx);
+    expect(summaryCardIdx).toBeGreaterThan(toolsIdx);
+    expect(trendCardIdx).toBeGreaterThan(summaryCardIdx);
+    expect(answerIdx).toBeGreaterThan(trendCardIdx);
+    expect(sourcesCardIdx).toBeGreaterThan(answerIdx);
+  });
+
+  it('renders data cards above the synthesizing shimmer and defers web-sources until answer text arrives during streaming', () => {
+    const userMsg = makeView('u1', 'user', [{ type: 'text', text: 'Check trend and news' }]);
+
+    // 1. Tools finished, cards emitted, answer text NOT started yet while streaming:
+    //    data cards render immediately above "Synthesizing findings…", while web-sources waits.
+    const preAnswerHtml = renderMessages(
+      [
+        userMsg,
+        makeView('a1', 'assistant', [toolPart, webToolPart], [trendCard, webSourcesCard]),
+      ],
+      { isStreaming: true, status: 'streaming', cardRegistry: TEST_CARD_REGISTRY },
+    );
+
+    const toolsIdx = preAnswerHtml.indexOf('data-testid="agent-tools-details"');
+    const trendIdx = preAnswerHtml.indexOf('data-card-type="value-trend"');
+    const synthIdx = preAnswerHtml.indexOf('data-testid="agent-synthesizing-indicator"');
+
+    expect(toolsIdx).toBeGreaterThan(-1);
+    expect(trendIdx).toBeGreaterThan(toolsIdx);
+    expect(synthIdx).toBeGreaterThan(trendIdx);
+    expect(preAnswerHtml).not.toContain('data-card-type="web-sources"');
+
+    // 2. First answer text chunk arrives while still streaming -> web-sources appears below prose.
+    const streamingAnswerHtml = renderMessages(
+      [
+        userMsg,
+        makeView(
+          'a1',
+          'assistant',
+          [toolPart, webToolPart, { type: 'text', text: 'Portfolio value edged higher this week.' }],
+          [trendCard, webSourcesCard],
+        ),
+      ],
+      { isStreaming: true, status: 'streaming', cardRegistry: TEST_CARD_REGISTRY },
+    );
+
+    expect(streamingAnswerHtml).not.toContain('data-testid="agent-synthesizing-indicator"');
+    expect(streamingAnswerHtml.indexOf('data-card-type="value-trend"')).toBeLessThan(
+      streamingAnswerHtml.indexOf('class="agent-md"'),
+    );
+    expect(streamingAnswerHtml.indexOf('class="agent-md"')).toBeLessThan(
+      streamingAnswerHtml.indexOf('data-card-type="web-sources"'),
+    );
+
+    // 3. Stream ends without answer text (e.g. stopped early) -> web-sources is still rendered.
+    const stoppedHtml = renderMessages(
+      [
+        userMsg,
+        makeView('a1', 'assistant', [webToolPart], [webSourcesCard]),
+      ],
+      { isStreaming: false, status: 'ready', cardRegistry: TEST_CARD_REGISTRY },
+    );
+    expect(stoppedHtml).toContain('data-card-type="web-sources"');
+  });
+
+  it('keeps web-sources visible on earlier historical turns while a newer turn streams', () => {
+    const html = renderMessages(
+      [
+        makeView('u1', 'user', [{ type: 'text', text: 'Earlier news search' }]),
+        makeView('a1', 'assistant', [webToolPart], [webSourcesCard]),
+        makeView('u2', 'user', [{ type: 'text', text: 'Follow-up' }]),
+        makeView('a2', 'assistant', [webToolPart], [webSourcesCard]),
+      ],
+      { isStreaming: true, status: 'streaming', cardRegistry: TEST_CARD_REGISTRY },
+    );
+
+    expect(html.match(/data-card-type="web-sources"/g) ?? []).toHaveLength(1);
   });
 });
