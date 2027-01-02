@@ -5,6 +5,7 @@ import { siteUrl } from '@/lib/site';
 import { THEME_BOOT_SCRIPT } from '@/lib/theme';
 import './globals.css';
 import '@/components/agent/agent.css';
+import '@/components/portfolio-blocks/portfolio-blocks.css';
 
 const franklin = Libre_Franklin({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--font-franklin' });
 

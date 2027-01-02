@@ -38,12 +38,12 @@ describe('starter templates', () => {
       title: longTitle,
       subtitle: 'Custom subtitle',
       narrativeMarkdown: 'Custom **markdown** summary.',
-      theme: { palette: 'mono', colorMode: 'dark' },
+      theme: { palette: 'blend', colorMode: 'dark' },
     });
 
     expect(spec.title.length).toBeLessThanOrEqual(80);
     expect(spec.subtitle).toBe('Custom subtitle');
-    expect(spec.theme).toEqual({ palette: 'mono', colorMode: 'dark' });
+    expect(spec.theme).toEqual({ palette: 'blend', colorMode: 'dark' });
     const narrative = spec.blocks.find((b) => b.type === 'narrative');
     expect(narrative && narrative.type === 'narrative' ? narrative.markdown : '').toBe(
       'Custom **markdown** summary.',

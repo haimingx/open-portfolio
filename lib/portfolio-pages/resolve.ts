@@ -45,6 +45,10 @@ export interface ResolvedMastheadCompare {
   verdict: Comparison;
   firstCurve: HistoryPoint[];
   secondCurve: HistoryPoint[];
+  firstLayers: ChainTotal[];
+  firstOthers: Others | null;
+  secondLayers: ChainTotal[];
+  secondOthers: Others | null;
 }
 
 export interface ResolvedPageMasthead {
@@ -843,12 +847,18 @@ export async function resolvePortfolioPageData(
     const [w1, w2] = spec.wallets;
     const p1 = portfoliosById.get(w1.id)!;
     const p2 = portfoliosById.get(w2.id)!;
+    const split1 = splitLayers(p1.chains);
+    const split2 = splitLayers(p2.chains);
     compareMasthead = {
       first: summariesById.get(w1.id)!,
       second: summariesById.get(w2.id)!,
       verdict: compareWallets(p1, p2),
       firstCurve: spec.hero.showCurve ? getScopedHistory(w1.id) : [],
       secondCurve: spec.hero.showCurve ? getScopedHistory(w2.id) : [],
+      firstLayers: split1.layers,
+      firstOthers: split1.others,
+      secondLayers: split2.layers,
+      secondOthers: split2.others,
     };
   }
 

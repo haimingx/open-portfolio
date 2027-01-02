@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { CARD_DESIGNS } from '@/lib/card';
+import { pageStyleCss } from '@/lib/page-style';
+import { CARD_STYLES } from '@/lib/view-state';
 import { PAGE_PALETTES } from './spec';
 import {
   isPagePalette,
@@ -11,7 +14,12 @@ import {
 } from './theme';
 
 describe('portfolio page themes', () => {
-  it('supports vivid, soft, fade, blend, and mono palettes with matching ramp & ink arrays', () => {
+  it('matches host CARD_STYLES and CARD_DESIGNS 1:1 with zero off-brand palettes', () => {
+    expect([...PAGE_PALETTES]).toEqual([...CARD_STYLES]);
+    expect(PAGE_DESIGNS).toBe(CARD_DESIGNS);
+    expect(isPagePalette('mono')).toBe(false);
+    expect(isPagePalette('neon')).toBe(false);
+
     for (const palette of PAGE_PALETTES) {
       expect(isPagePalette(palette)).toBe(true);
       const design = PAGE_DESIGNS[palette];
@@ -22,27 +30,20 @@ describe('portfolio page themes', () => {
       expect(pageEraColor(palette, 6).color).toBe(design.restBg);
     }
 
-    expect(isPagePalette('neon')).toBe(false);
     expect(pageLayerSideVars('fade', 0, 2)).toHaveProperty('--side-bg');
-    expect(pageLayerSideVars('mono', 0, 2)).toEqual({});
+    expect(pageLayerSideVars('vivid', 0, 2)).toEqual({});
   });
 
-  it('generates scoped CSS for both :root and isolated studio preview containers', () => {
-    const rootAuto = scopedPageStyleCss('mono', 'auto', ':root');
-    expect(rootAuto).toContain(':root[data-theme="light"]');
-    expect(rootAuto).toContain(':root[data-theme="dark"]');
-    expect(rootAuto).toContain('--l6:#4E5C56');
-    expect(rootAuto).toContain('--l1:#18201D');
-
-    const rootDark = scopedPageStyleCss('fade', 'dark', ':root');
-    expect(rootDark).toContain(':root:not([data-theme="light"])');
+  it('delegates :root styling directly to host pageStyleCss and scopes Studio preview selectors cleanly', () => {
+    expect(scopedPageStyleCss('vivid', 'auto', ':root')).toBe(pageStyleCss('vivid'));
+    expect(scopedPageStyleCss('fade', 'dark', ':root')).toBe(pageStyleCss('fade'));
 
     const studioLight = scopedPageStyleCss('blend', 'light', '.studio-preview-surface');
     expect(studioLight).toContain('.studio-preview-surface {');
     expect(studioLight).toContain('.studio-preview-surface .layer[style*="--side-bg"]');
     expect(studioLight).not.toContain(':root');
 
-    const studioDark = scopedPageStyleCss('mono', 'dark', '.studio-preview-surface');
+    const studioDark = scopedPageStyleCss('soft', 'dark', '.studio-preview-surface');
     expect(studioDark).toContain('.studio-preview-surface { color-scheme:dark');
     expect(studioDark).not.toContain(':root');
   });

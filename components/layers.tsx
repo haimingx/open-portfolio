@@ -22,9 +22,19 @@ function LayerRow({ name, value, end }: { name: ReactNode; value?: ReactNode; en
 }
 
 // The same strata as the chain layers, with time as the thickness. A layer can hold several chains, so it is not a filter.
-export function StoryLayers({ story, card, entering }: { story: Story; card: CardStyle; entering: boolean }) {
+export function StoryLayers({
+  story,
+  card,
+  entering = false,
+  ariaLabel = 'Wallet history by year',
+}: {
+  story: Story;
+  card: CardStyle;
+  entering?: boolean;
+  ariaLabel?: string;
+}) {
   return (
-    <section className={`layers${entering ? ' enter' : ''}`} aria-label="Wallet history by year">
+    <section className={`layers${entering ? ' enter' : ''}`} aria-label={ariaLabel}>
       {story.eras.map((era, i) => {
         const band = eraBand(i, story.eras.length);
         const style = {
@@ -44,16 +54,31 @@ export function StoryLayers({ story, card, entering }: { story: Story; card: Car
   );
 }
 
-export function Layers({ layers, others, selected, card, entering, onSelect }: {
-  layers: ChainTotal[]; others: Others | null; selected: string | null; card: CardStyle; entering: boolean;
-  onSelect: (chain: string) => void;
+export function Layers({
+  layers,
+  others,
+  selected = null,
+  card,
+  entering = false,
+  onSelect,
+  ariaLabel = 'Portfolio by chain',
+}: {
+  layers: ChainTotal[];
+  others: Others | null;
+  selected?: string | null;
+  card: CardStyle;
+  entering?: boolean;
+  onSelect?: (chain: string) => void;
+  ariaLabel?: string;
 }) {
   // With a chain selected only its layer stays and the rest collapse; Tokens and Positions below are already filtered to it.
   const shownLayers = selected ? layers.filter((c) => c.id === selected) : layers;
   const showOthers = others && (!selected || selected === 'other');
+  const interactive = typeof onSelect === 'function';
+
   return (
     <>
-      <section className={`layers${entering ? ' enter' : ''}`} aria-label="Portfolio by chain">
+      <section className={`layers${entering ? ' enter' : ''}`} aria-label={ariaLabel}>
         {shownLayers.map((c) => {
           const index = layers.indexOf(c);
           const step = bandStep(index, layers.length);
@@ -64,18 +89,38 @@ export function Layers({ layers, others, selected, card, entering, onSelect }: {
             '--text': `var(--f${step})`,
             ...layerSideVars(card, index, layers.length)
           } as CSSProperties;
+          const row = (
+            <LayerRow
+              name={<><ChainLogo src={c.logoUrl} name={c.name} />{c.name}</>}
+              value={<Money value={c.value} />}
+              end={`${c.share.toFixed(1)}%`}
+            />
+          );
+          if (!interactive) {
+            return (
+              <div key={c.id} className="layer" data-readonly="true" style={style}>
+                {row}
+              </div>
+            );
+          }
           return (
             <button key={c.id} className="layer" aria-pressed={selected === c.id} style={style} onClick={() => onSelect(c.id)}
               aria-label={`${c.name}, ${c.share.toFixed(1)} percent. Filter tokens and positions.`}>
-              <LayerRow name={<><ChainLogo src={c.logoUrl} name={c.name} />{c.name}</>} value={<Money value={c.value} />} end={`${c.share.toFixed(1)}%`} />
+              {row}
             </button>
           );
         })}
       </section>
       {showOthers && (
-        <button className="others" aria-pressed={selected === 'other'} onClick={() => onSelect('other')}>
-          <LayerRow name={<><ChainPile chains={others.chains} /><span className="name-label">Other {others.chains.length} chains</span></>} value={<Money value={others.value} />} end={`${others.share.toFixed(1)}%`} />
-        </button>
+        interactive ? (
+          <button className="others" aria-pressed={selected === 'other'} onClick={() => onSelect('other')}>
+            <LayerRow name={<><ChainPile chains={others.chains} /><span className="name-label">Other {others.chains.length} chains</span></>} value={<Money value={others.value} />} end={`${others.share.toFixed(1)}%`} />
+          </button>
+        ) : (
+          <div className="others" data-readonly="true">
+            <LayerRow name={<><ChainPile chains={others.chains} /><span className="name-label">Other {others.chains.length} chains</span></>} value={<Money value={others.value} />} end={`${others.share.toFixed(1)}%`} />
+          </div>
+        )
       )}
     </>
   );

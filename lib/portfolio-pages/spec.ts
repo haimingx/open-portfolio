@@ -8,7 +8,7 @@ const CHAIN_ID_RE = /^[a-z0-9_-]{1,24}$/;
 export const FORBIDDEN_HTML_RE =
   /<\s*\/?\s*(?:script|iframe|object|embed|style|svg|img|form|input|link|meta|textarea|button|base|applet)\b|<\s*[a-z][^>]*\son[a-z]+\s*=/i;
 
-export const PAGE_PALETTES = ['vivid', 'soft', 'fade', 'blend', 'mono'] as const;
+export const PAGE_PALETTES = ['vivid', 'soft', 'fade', 'blend'] as const;
 export type PagePalette = (typeof PAGE_PALETTES)[number];
 
 export const PAGE_COLOR_MODES = ['auto', 'light', 'dark'] as const;

@@ -37,10 +37,10 @@ export const PAGE_TEMPLATES: readonly PageTemplateMeta[] = [
   {
     id: 'defi-risk-audit',
     name: 'DeFi Risk Audit',
-    description: 'Monochrome risk review highlighting debt, health factors, concentration, and active positions.',
+    description: 'Focused risk review highlighting debt, health factors, concentration, and active positions.',
     minWallets: 1,
     maxWallets: 3,
-    defaultPalette: 'mono',
+    defaultPalette: 'fade',
   },
   {
     id: 'multi-wallet-treasury',
@@ -114,18 +114,18 @@ export function buildPageFromTemplate(input: TemplateBuildInput): PageSpecV1 {
         },
         blocks: [
           {
-            id: 'kpis',
-            type: 'kpi-strip',
-            title: 'Key Metrics',
-            walletId: 'all',
-            metrics: ['total_net_worth', 'total_debt', 'chain_count', 'top_holding_share'],
-          },
-          {
             id: 'chains',
             type: 'chain-strata',
             title: 'Chain Allocation',
             walletId: 'all',
             variant: 'layers',
+          },
+          {
+            id: 'kpis',
+            type: 'kpi-strip',
+            title: 'Key Metrics',
+            walletId: 'all',
+            metrics: ['total_net_worth', 'total_debt', 'chain_count', 'top_holding_share'],
           },
           {
             id: 'holdings',
@@ -160,7 +160,7 @@ export function buildPageFromTemplate(input: TemplateBuildInput): PageSpecV1 {
         title: clipTitle(input.title ?? defaultTitle),
         subtitle: input.subtitle ?? defaultSubtitle,
         theme: {
-          palette: input.theme?.palette ?? 'mono',
+          palette: input.theme?.palette ?? 'fade',
           colorMode: input.theme?.colorMode ?? 'auto',
         },
         wallets,
@@ -231,18 +231,18 @@ export function buildPageFromTemplate(input: TemplateBuildInput): PageSpecV1 {
         },
         blocks: [
           {
-            id: 'treasury-kpis',
-            type: 'kpi-strip',
-            title: 'Treasury Snapshot',
-            walletId: 'all',
-            metrics: ['total_net_worth', 'stablecoin_share', 'total_debt', 'chain_count'],
-          },
-          {
             id: 'chains',
             type: 'chain-strata',
             title: 'Combined Chain Strata',
             walletId: 'all',
             variant: 'layers',
+          },
+          {
+            id: 'treasury-kpis',
+            type: 'kpi-strip',
+            title: 'Treasury Snapshot',
+            walletId: 'all',
+            metrics: ['total_net_worth', 'stablecoin_share', 'total_debt', 'chain_count'],
           },
           {
             id: 'trend',

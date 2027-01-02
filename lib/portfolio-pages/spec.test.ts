@@ -50,7 +50,7 @@ describe('PageSpecV1Schema', () => {
       schemaVersion: 1,
       title: 'Full Portfolio Report',
       subtitle: 'Covers all seven declarative blocks',
-      theme: { palette: 'mono', colorMode: 'dark' },
+      theme: { palette: 'blend', colorMode: 'dark' },
       wallets: [
         { id: 'w1', address: '0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', ensName: 'one.eth' },
         { id: 'w2', address: ADDR_B, label: 'Second' },
