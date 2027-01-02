@@ -1713,6 +1713,9 @@
  "bullet": [
   "avax"
  ],
+ "bullrun": [
+  "eth"
+ ],
  "bumper": [
   "eth"
  ],
@@ -2033,6 +2036,9 @@
  "chilizstaking": [
   "chiliz"
  ],
+ "chimera": [
+  "ink"
+ ],
  "chimpzee": [
   "base",
   "eth"
@@ -2068,6 +2074,7 @@
   "eth",
   "hood",
   "hyper",
+  "ink",
   "matic",
   "monad",
   "op",
@@ -2127,6 +2134,13 @@
  ],
  "clear": [
   "eth"
+ ],
+ "clearpool": [
+  "arb",
+  "avax",
+  "base",
+  "eth",
+  "mnt"
  ],
  "clevercvx": [
   "eth"
@@ -2267,6 +2281,9 @@
  ],
  "concentrator": [
   "eth"
+ ],
+ "confluxpos": [
+  "cfx"
  ],
  "conic": [
   "eth"
@@ -5300,6 +5317,9 @@
   "core",
   "mnt"
  ],
+ "injective": [
+  "eth"
+ ],
  "inkyswap": [
   "ink"
  ],
@@ -6791,7 +6811,9 @@
   "sonic"
  ],
  "mnteth": [
-  "eth"
+  "eth",
+  "mnt",
+  "taiko"
  ],
  "mobius": [
   "avax",
@@ -7172,6 +7194,9 @@
  "nemesistrade": [
   "base"
  ],
+ "neotokyo": [
+  "eth"
+ ],
  "nereus": [
   "avax",
   "base",
@@ -7388,6 +7413,9 @@
  ],
  "ntrpy": [
   "hood"
+ ],
+ "nucleon": [
+  "cfx"
  ],
  "nucleus": [
   "eth"
@@ -8221,6 +8249,9 @@
  "phuture": [
   "avax",
   "eth"
+ ],
+ "phxverse": [
+  "cfx"
  ],
  "pibao": [
   "bsc",
@@ -9296,6 +9327,10 @@
   "base",
   "bera"
  ],
+ "sandbox": [
+  "eth",
+  "matic"
+ ],
  "sandclock": [
   "eth"
  ],
@@ -9570,6 +9605,9 @@
  ],
  "shroomy": [
   "ink"
+ ],
+ "shui": [
+  "cfx"
  ],
  "sibylcap": [
   "base"
@@ -10407,6 +10445,10 @@
  "swaphood": [
   "hood",
   "soneium"
+ ],
+ "swappi": [
+  "arb",
+  "cfx"
  ],
  "swapr": [
   "arb",
@@ -11642,6 +11684,7 @@
   "avax",
   "base",
   "bera",
+  "bob",
   "bsc",
   "celo",
   "eth",
