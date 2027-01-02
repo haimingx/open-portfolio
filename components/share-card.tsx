@@ -24,7 +24,7 @@ export function ChainMark({ src, name, ring, size = 20 }: { src: string | null |
     : <div style={{ ...base, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#FFFFFF', color: '#0B1410', fontSize: Math.round(size * 0.55), fontWeight: 600 }}>{name.slice(0, 1)}</div>;
 }
 
-export function ShareCard({ portfolio, data, story, style, logos, brand, curve }: { portfolio: Portfolio; data: ReturnType<typeof cardData>; story: Story | null; style: CardStyle; logos: Logos; brand: string; curve: string | null }) {
+export function ShareCard({ portfolio, data, story, style, logos, brand, curve, identityMeta }: { portfolio: Portfolio; data: ReturnType<typeof cardData>; story: Story | null; style: CardStyle; logos: Logos; brand: string; curve: string | null; identityMeta?: string }) {
   const d = CARD_DESIGNS[style];
   const { layers, others } = data;
   const ramp = cardRamp(style, layers.length);
@@ -41,7 +41,7 @@ export function ShareCard({ portfolio, data, story, style, logos, brand, curve }
       {portfolio.name && (
         <div style={{ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', padding: '4px 14px', borderRadius: 4, background: d.restBg, color: d.restInk, fontSize: 26, fontWeight: 500 }}>{portfolio.name}</div>
       )}
-      <div style={{ flex: 'none', fontSize: 26, color: d.muted }}>{shortAddress(portfolio.address)}</div>
+      <div style={{ flex: 'none', fontSize: 26, color: d.muted }}>{identityMeta ?? shortAddress(portfolio.address)}</div>
     </div>
   );
   // Brand and address share the secondary color, leaving the focus on the total.

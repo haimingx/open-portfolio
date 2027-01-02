@@ -17,7 +17,12 @@ export default defineConfig({
       command: `npm run build && npx next start -p ${APP_PORT}`,
       url: `http://localhost:${APP_PORT}/icon.svg`,
       // Placeholder AI_API_KEY enables the built-in Assistant UI for mocked /api/agent/* E2E specs in CI.
-      env: { CHAINTABLE_API_BASE: `http://localhost:${API_PORT}`, AI_API_KEY: 'e2e-mock' },
+      // OPEN_PORTFOLIO_E2E_FIXTURES enables deterministic /p/e2e* fixture slugs against the localhost mock API only.
+      env: {
+        CHAINTABLE_API_BASE: `http://localhost:${API_PORT}`,
+        AI_API_KEY: 'e2e-mock',
+        OPEN_PORTFOLIO_E2E_FIXTURES: '1',
+      },
       reuseExistingServer: !process.env.CI,
       timeout: 240_000
     }

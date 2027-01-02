@@ -27,24 +27,58 @@ import type { Portfolio } from '@/lib/types';
 import { GET } from './route';
 
 const ADDR_A = '0x1111111111111111111111111111111111111111';
+const ADDR_B = '0x2222222222222222222222222222222222222222';
 
-const MOCK_PORTFOLIO: Portfolio = {
-  address: ADDR_A,
-  name: 'alice.eth',
-  total: 125_000,
-  debt: 10_000,
-  generatedAt: 1_700_000_000_000,
-  chains: [
-    { id: 'eth', name: 'Ethereum', logoUrl: null, value: 90_000, share: 72, firstSeen: Date.UTC(2020, 0, 1) },
-    { id: 'base', name: 'Base', logoUrl: null, value: 35_000, share: 28, firstSeen: Date.UTC(2023, 7, 1) },
-  ],
-  tokens: [
-    { symbol: 'ETH', chain: 'eth', tokenId: '0xeee', amount: 30, price: 3000, value: 90_000, logoUrl: null },
-    { symbol: 'USDC', chain: 'base', tokenId: '0xusdc', amount: 35_000, price: 1, value: 35_000, logoUrl: null },
-  ],
-  positions: [],
-  failedChains: [],
-};
+function makePortfolio(address: string): Portfolio {
+  const isFirst = address === ADDR_A;
+  return {
+    address,
+    name: isFirst ? 'alice.eth' : 'bob.eth',
+    total: isFirst ? 125_000 : 48_500,
+    debt: isFirst ? 10_000 : 0,
+    generatedAt: 1_700_000_000_000,
+    chains: [
+      {
+        id: 'eth',
+        name: 'Ethereum',
+        logoUrl: null,
+        value: isFirst ? 90_000 : 30_000,
+        share: isFirst ? 72 : 61.9,
+        firstSeen: Date.UTC(2020, 0, 1),
+      },
+      {
+        id: 'base',
+        name: 'Base',
+        logoUrl: null,
+        value: isFirst ? 35_000 : 18_500,
+        share: isFirst ? 28 : 38.1,
+        firstSeen: Date.UTC(2023, 7, 1),
+      },
+    ],
+    tokens: [
+      {
+        symbol: 'ETH',
+        chain: 'eth',
+        tokenId: '0xeee',
+        amount: isFirst ? 30 : 10,
+        price: 3000,
+        value: isFirst ? 90_000 : 30_000,
+        logoUrl: null,
+      },
+      {
+        symbol: 'USDC',
+        chain: 'base',
+        tokenId: '0xusdc',
+        amount: isFirst ? 35_000 : 18_500,
+        price: 1,
+        value: isFirst ? 35_000 : 18_500,
+        logoUrl: null,
+      },
+    ],
+    positions: [],
+    failedChains: [],
+  };
+}
 
 let store: InMemoryPortfolioPageStore;
 
@@ -52,7 +86,7 @@ beforeEach(() => {
   vi.stubEnv('DATABASE_URL', '');
   store = new InMemoryPortfolioPageStore();
   setPortfolioPageStoreForTesting(store);
-  getPortfolioMock.mockResolvedValue(MOCK_PORTFOLIO);
+  getPortfolioMock.mockImplementation(async (addr: string) => makePortfolio(addr));
   getHistoryMock.mockResolvedValue([
     { time: '2026-01-01T00:00:00Z', value: 118_000 },
     { time: '2026-01-07T00:00:00Z', value: 125_000 },
@@ -100,13 +134,17 @@ describe('GET /p/[slug]/card', () => {
     expect(unmigrated.status).toBe(404);
   });
 
-  it('renders 1200x630 and 2400x1260 PNG cards with s-maxage=60 caching for published vivid and mono pages', async () => {
+  it('renders host ShareCard (1x and 2x) for single and combined multi-wallet pages across Vivid/Soft/Fade/Blend', async () => {
     const created = await store.createPage({
       ownerAnonId: 'anon-card',
       spec: buildPageFromTemplate({
-        templateId: 'defi-risk-audit',
-        wallets: [{ id: 'w1', address: ADDR_A, ensName: 'alice.eth' }],
-        theme: { palette: 'mono' },
+        templateId: 'multi-wallet-treasury',
+        wallets: [
+          { id: 'w1', address: ADDR_A, ensName: 'alice.eth', label: 'Core' },
+          { id: 'w2', address: ADDR_B, ensName: 'bob.eth', label: 'Vault' },
+        ],
+        title: 'Treasury Combined',
+        theme: { palette: 'vivid' },
       }),
     });
     await store.setPageVisibility(created.id, 'anon-card', 'unlisted');
@@ -116,7 +154,9 @@ describe('GET /p/[slug]/card', () => {
     });
     expect(res1x.status).toBe(200);
     expect(res1x.headers.get('content-type')).toBe('image/png');
-    expect(res1x.headers.get('cache-control')).toBe('public, s-maxage=60, stale-while-revalidate=300');
+    expect(res1x.headers.get('cache-control')).toBe(
+      'public, s-maxage=60, stale-while-revalidate=300',
+    );
     const png1x = Buffer.from(await res1x.arrayBuffer());
     expect([png1x.readUInt32BE(16), png1x.readUInt32BE(20)]).toEqual([1200, 630]);
 
@@ -127,5 +167,29 @@ describe('GET /p/[slug]/card', () => {
     expect(res2x.status).toBe(200);
     const png2x = Buffer.from(await res2x.arrayBuffer());
     expect([png2x.readUInt32BE(16), png2x.readUInt32BE(20)]).toEqual([2400, 1260]);
+  });
+
+  it('renders host mirrored CompareCard for 2-wallet compare pages', async () => {
+    const compare = await store.createPage({
+      ownerAnonId: 'anon-card',
+      spec: buildPageFromTemplate({
+        templateId: 'head-to-head-brief',
+        wallets: [
+          { id: 'w1', address: ADDR_A, ensName: 'alice.eth' },
+          { id: 'w2', address: ADDR_B, ensName: 'bob.eth' },
+        ],
+        theme: { palette: 'soft' },
+      }),
+    });
+    await store.setPageVisibility(compare.id, 'anon-card', 'unlisted');
+
+    const res = await GET(
+      new Request(`https://example.com/p/${compare.slug}/card?card=blend`),
+      { params: Promise.resolve({ slug: compare.slug }) },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    const png = Buffer.from(await res.arrayBuffer());
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
   });
 });

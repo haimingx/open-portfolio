@@ -3,6 +3,9 @@
 export const WALLET = '0x00000000000000000000000000000000000e2e01';
 // A wallet with both a stacked multi-chain era (2023) and a single-chain era (2019) in Story view.
 export const STORY_WALLET = '0x00000000000000000000000000000000000e2e04';
+// Dedicated wallets for custom /p/[slug] multi-wallet and compare E2E + visual fixtures (isolated from WALLET & STORY_WALLET).
+export const PAGE_TREASURY_WALLET = '0x00000000000000000000000000000000000e2e05';
+export const PAGE_VAULT_WALLET = '0x00000000000000000000000000000000000e2e06';
 // Addresses starting with this answer slowly, so a test can see what a page shows while it reads.
 export const SLOW_PREFIX = '0x5104';
 

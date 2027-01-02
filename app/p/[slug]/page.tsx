@@ -6,7 +6,6 @@ import { formatMoney } from '@/lib/format';
 import { loadPublicPageBySlug } from '@/lib/portfolio-pages/public-loader';
 import { resolvePortfolioPageData } from '@/lib/portfolio-pages/resolve';
 import { CustomPageView } from './custom-page-view';
-import './custom-page.css';
 
 interface PageRouteProps {
   params: Promise<{ slug: string }>;
