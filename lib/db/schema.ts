@@ -1,6 +1,7 @@
 import { asc, desc, sql } from 'drizzle-orm';
-import { boolean, index, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 import type { StoredMessagePart, TokenUsageSummary } from '@/lib/agent-core';
+import type { PageSpecV1, PageVisibility } from '@/lib/portfolio-pages/spec';
 
 // Better Auth standard PostgreSQL tables.
 export const user = pgTable('user', {
@@ -102,6 +103,37 @@ export const agentMessages = pgTable(
   (table) => [index('agent_messages_session_created_idx').on(table.sessionId, asc(table.createdAt))],
 );
 
+export const portfolioPages = pgTable(
+  'portfolio_pages',
+  {
+    id: text('id').primaryKey(),
+    slug: text('slug').notNull().unique(),
+    ownerAnonId: text('owner_anon_id').notNull(),
+    sourceSessionId: text('source_session_id').references(() => agentSessions.id, {
+      onDelete: 'set null',
+    }),
+    title: text('title').notNull(),
+    visibility: text('visibility').$type<PageVisibility>().default('draft').notNull(),
+    primaryAddress: text('primary_address').notNull(),
+    walletAddresses: text('wallet_addresses').array().notNull(),
+    specVersion: integer('spec_version').default(1).notNull(),
+    specJson: jsonb('spec_json').$type<PageSpecV1>().notNull(),
+    revision: integer('revision').default(1).notNull(),
+    isTemplate: boolean('is_template').default(false).notNull(),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('portfolio_pages_owner_anon_updated_idx').on(table.ownerAnonId, desc(table.updatedAt)),
+    index('portfolio_pages_source_session_idx').on(table.sourceSessionId),
+    index('portfolio_pages_expires_at_idx')
+      .on(table.expiresAt)
+      .where(sql`${table.expiresAt} IS NOT NULL`),
+  ],
+);
+
 export const schema = {
   user,
   session,
@@ -109,6 +141,7 @@ export const schema = {
   verification,
   agentSessions,
   agentMessages,
+  portfolioPages,
 };
 
 export type AppSchema = typeof schema;

@@ -11,6 +11,7 @@ import {
 } from '@/lib/agent-core';
 import {
   getSessionStore,
+  resolveAnonymousPageActor,
   resolveRequestActor,
   setSessionStoreForTesting,
   type AuthSessionReader,
@@ -271,5 +272,31 @@ describe('agent-identity and auth capabilities', () => {
     } finally {
       errSpy.mockRestore();
     }
+  });
+
+  it('resolves and lazily issues signed anonymous page cookies cleanly without Better Auth', () => {
+    const env = { AGENT_ANON_SECRET: TEST_SECRET };
+    const cookieless = new Request('https://example.com/api/pages');
+
+    expect(
+      resolveAnonymousPageActor(cookieless, { issueAnonIfMissing: false, env }),
+    ).toEqual({ anonId: null, setCookieHeaders: [] });
+
+    const issued = resolveAnonymousPageActor(cookieless, { issueAnonIfMissing: true, env });
+    expect(issued.anonId).toBeTruthy();
+    expect(issued.setCookieHeaders).toHaveLength(1);
+    expect(issued.setCookieHeaders[0]).toContain(`${DEFAULT_ANON_COOKIE_NAME}=`);
+    expect(issued.setCookieHeaders[0]).toContain('HttpOnly');
+
+    const raw = parseCookieHeader(issued.setCookieHeaders[0].split(';')[0], DEFAULT_ANON_COOKIE_NAME);
+    const verified = verifyAnonToken(raw, TEST_SECRET);
+    expect(verified?.anonId).toBe(issued.anonId);
+
+    const existingReq = new Request('https://example.com/api/pages', {
+      headers: { cookie: `${DEFAULT_ANON_COOKIE_NAME}=${encodeURIComponent(raw!)}` },
+    });
+    expect(
+      resolveAnonymousPageActor(existingReq, { issueAnonIfMissing: false, env }),
+    ).toEqual({ anonId: issued.anonId, setCookieHeaders: [] });
   });
 });

@@ -5,10 +5,17 @@ vi.mock('server-only', () => ({}));
 import {
   DEFAULT_CHAT_ACTOR_LIMIT,
   DEFAULT_CHAT_IP_LIMIT,
+  DEFAULT_PAGE_MUTATION_ACTOR_LIMIT,
+  DEFAULT_PAGE_MUTATION_IP_LIMIT,
+  DEFAULT_PAGE_PUBLISH_ACTOR_LIMIT,
+  DEFAULT_PAGE_PUBLISH_IP_LIMIT,
+  DEFAULT_PAGE_PUBLISH_WINDOW_MS,
   DEFAULT_RATE_WINDOW_MS,
   DEFAULT_SESSION_IP_LIMIT,
   assertSameOrigin,
   checkAgentRateLimit,
+  checkPageMutationRateLimit,
+  checkPagePublishRateLimit,
   checkSessionRateLimit,
   extractClientIp,
   resetAgentRateLimitForTesting,
@@ -197,5 +204,58 @@ describe('agent-rate-limit & origin guards', () => {
         }),
       ),
     ).toBe(false);
+  });
+
+  it('enforces page mutation (20/min actor, 30/min IP) and publish (5/hr actor, 10/hr IP) limits independently', async () => {
+    expect(DEFAULT_PAGE_MUTATION_ACTOR_LIMIT).toBe(20);
+    expect(DEFAULT_PAGE_MUTATION_IP_LIMIT).toBe(30);
+    expect(DEFAULT_PAGE_PUBLISH_ACTOR_LIMIT).toBe(5);
+    expect(DEFAULT_PAGE_PUBLISH_IP_LIMIT).toBe(10);
+    expect(DEFAULT_PAGE_PUBLISH_WINDOW_MS).toBe(3_600_000);
+
+    const start = 1_700_000_000_000;
+    for (let i = 0; i < 20; i += 1) {
+      expect(
+        await checkPageMutationRateLimit({
+          ip: '198.51.100.88',
+          actorKey: 'a:page-actor',
+          nowMs: start + i * 10,
+        }),
+      ).toEqual({ allowed: true, retryAfterSec: 0 });
+    }
+    const blockedMut = await checkPageMutationRateLimit({
+      ip: '198.51.100.88',
+      actorKey: 'a:page-actor',
+      nowMs: start + 500,
+    });
+    expect(blockedMut.allowed).toBe(false);
+    expect(blockedMut.reason).toBe('actor');
+
+    // Publish budget is independent and uses 1-hour window
+    for (let i = 0; i < 5; i += 1) {
+      expect(
+        await checkPagePublishRateLimit({
+          ip: '198.51.100.88',
+          actorKey: 'a:page-actor',
+          nowMs: start + i * 10,
+        }),
+      ).toEqual({ allowed: true, retryAfterSec: 0 });
+    }
+    const blockedPub = await checkPagePublishRateLimit({
+      ip: '198.51.100.88',
+      actorKey: 'a:page-actor',
+      nowMs: start + 1000,
+    });
+    expect(blockedPub.allowed).toBe(false);
+    expect(blockedPub.reason).toBe('actor');
+
+    // Recovers after 1 hour
+    expect(
+      await checkPagePublishRateLimit({
+        ip: '198.51.100.88',
+        actorKey: 'a:page-actor',
+        nowMs: start + DEFAULT_PAGE_PUBLISH_WINDOW_MS + 1000,
+      }),
+    ).toEqual({ allowed: true, retryAfterSec: 0 });
   });
 });
