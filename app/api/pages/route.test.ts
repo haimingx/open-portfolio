@@ -237,7 +237,7 @@ describe('/api/pages CRUD, security guards, and publish lifecycle', () => {
         },
         body: JSON.stringify({
           ops: [
-            { op: 'set_meta', title: 'Alice + Bob Brief', theme: { palette: 'mono' } },
+            { op: 'set_meta', title: 'Alice + Bob Brief', theme: { palette: 'blend' } },
             { op: 'upsert_wallet', id: 'w2', wallet: 'bob.eth', label: 'Secondary' },
           ],
         }),
@@ -251,7 +251,7 @@ describe('/api/pages CRUD, security guards, and publish lifecycle', () => {
     expect(patchedBody.page.revision).toBe(2);
     expect(patchedBody.page.title).toBe('Alice + Bob Brief');
     expect(patchedBody.page.walletAddresses).toEqual([ADDR_A, ADDR_B]);
-    expect(patchedBody.page.spec.theme.palette).toBe('mono');
+    expect(patchedBody.page.spec.theme.palette).toBe('blend');
 
     // Owner DELETE succeeds and subsequent GET is 404
     const delRes = await deletePage(

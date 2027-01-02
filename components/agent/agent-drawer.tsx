@@ -244,6 +244,12 @@ export function AgentDrawer({
             { actionId: `card:vs:${first}:${second}`, name: 'ui_navigate', args: { target: { type: 'compare', first, second } } },
           );
         },
+        onOpenPageStudio: (pageId, slug) => {
+          void actionHandlers.ui_open_page_studio?.(
+            { pageId, slug, action: 'open' },
+            { actionId: `card:studio:${pageId}`, name: 'ui_open_page_studio', args: { pageId, slug, action: 'open' } },
+          );
+        },
       }),
     [actionHandlers, activeWalletAddr, isOverlay, onClose],
   );
