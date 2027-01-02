@@ -183,4 +183,76 @@ describe('createPortfolioAgentRuntime UTC date anchoring', () => {
       expect(extractSystemText(call)).toContain('Current UTC date: 2026-12-31 (December 2026).');
     }
   });
+
+  it('uses 2400 maxOutputTokens for non-reasoning models and lifts to 4096 when reasoning is active', async () => {
+    const nonReasoningModel = new MockLanguageModelV4({
+      provider: 'mock',
+      modelId: 'mock-standard',
+      doStream: async () => makeTextStream('Standard reply.'),
+    });
+    const reasoningModel = new MockLanguageModelV4({
+      provider: 'mock',
+      modelId: 'mock-reasoning',
+      doStream: async () => makeTextStream('Reasoned reply.'),
+    });
+    const explicitCapModel = new MockLanguageModelV4({
+      provider: 'mock',
+      modelId: 'mock-explicit-cap',
+      doStream: async () => makeTextStream('Capped reply.'),
+    });
+
+    const noopSearch = { search: async ({ query }: { query: string }) => ({ query, results: [] }) };
+    const actor = { kind: 'anonymous' as const, anonId: 'anon-budget' };
+
+    const standardRuntime = createPortfolioAgentRuntime({
+      modelRegistry: createModelRegistry([
+        { id: 'mock-standard', provider: 'mock', model: nonReasoningModel, capabilities: {} },
+      ]),
+      sessionStore: new InMemorySessionStore(),
+      webSearchProvider: noopSearch,
+    });
+    const t1 = await standardRuntime.runTurn({ actor, message: 'Standard budget' });
+    await drainStream(t1.stream);
+    await t1.done;
+    expect(nonReasoningModel.doStreamCalls[0].maxOutputTokens).toBe(2400);
+    expect(nonReasoningModel.doStreamCalls[0].reasoning).toBeUndefined();
+
+    const reasoningRuntime = createPortfolioAgentRuntime({
+      modelRegistry: createModelRegistry([
+        {
+          id: 'mock-reasoning',
+          provider: 'mock',
+          model: reasoningModel,
+          capabilities: { reasoning: true },
+          reasoningEffort: 'high',
+        },
+      ]),
+      sessionStore: new InMemorySessionStore(),
+      webSearchProvider: noopSearch,
+    });
+    const t2 = await reasoningRuntime.runTurn({ actor, message: 'Reasoning budget' });
+    await drainStream(t2.stream);
+    await t2.done;
+    expect(reasoningModel.doStreamCalls[0].maxOutputTokens).toBe(4096);
+    expect(reasoningModel.doStreamCalls[0].reasoning).toBe('high');
+
+    const explicitCapRuntime = createPortfolioAgentRuntime({
+      modelRegistry: createModelRegistry([
+        {
+          id: 'mock-explicit-cap',
+          provider: 'mock',
+          model: explicitCapModel,
+          capabilities: { reasoning: true },
+          reasoningEffort: 'high',
+        },
+      ]),
+      sessionStore: new InMemorySessionStore(),
+      webSearchProvider: noopSearch,
+      maxOutputTokens: 1800,
+    });
+    const t3 = await explicitCapRuntime.runTurn({ actor, message: 'Explicit cap' });
+    await drainStream(t3.stream);
+    await t3.done;
+    expect(explicitCapModel.doStreamCalls[0].maxOutputTokens).toBe(1800);
+  });
 });

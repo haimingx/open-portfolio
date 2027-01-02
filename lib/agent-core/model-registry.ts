@@ -5,7 +5,7 @@ import {
   type LanguageModel,
 } from 'ai';
 import { createRepetitionGuardMiddleware } from './repetition-guard';
-import type { ModelSlot } from './types';
+import type { ModelSlot, ReasoningEffort } from './types';
 
 type WrappableLanguageModel = Parameters<typeof wrapLanguageModel>[0]['model'];
 
@@ -263,7 +263,34 @@ export function wrapWithReasoningMiddleware(
 
 export const DEFAULT_AI_BASE_URL = 'https://api.prod.adaptionlabs.ai/api/v1';
 export const DEFAULT_AI_MODEL = 'gemma-4-31b-it';
-export const DEFAULT_AI_REASONING_MODEL = 'qwen4-35b-a3b';
+
+export const REASONING_EFFORT_LEVELS: readonly ReasoningEffort[] = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+];
+
+const REASONING_EFFORT_SET = new Set<string>(REASONING_EFFORT_LEVELS);
+
+/**
+ * Validates optional AI_REASONING_EFFORT against the OpenAI-compatible effort whitelist.
+ * Blank or unset values return undefined so non-reasoning models never receive reasoning_effort.
+ */
+export function parseReasoningEffort(raw: string | undefined): ReasoningEffort | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  const normalized = trimmed.toLowerCase();
+  if (REASONING_EFFORT_SET.has(normalized)) {
+    return normalized as ReasoningEffort;
+  }
+  throw new Error(
+    `Invalid AI_REASONING_EFFORT "${trimmed}". Expected one of: ${REASONING_EFFORT_LEVELS.join(', ')}.`,
+  );
+}
 
 export interface ModelCapabilities {
   reasoning?: boolean;
@@ -276,6 +303,7 @@ export interface ModelSpec {
   provider: string;
   model: LanguageModel;
   capabilities: ModelCapabilities;
+  reasoningEffort?: ReasoningEffort;
 }
 
 export interface ModelRegistry {
@@ -285,7 +313,7 @@ export interface ModelRegistry {
 
 export interface ModelRegistryConfig {
   models: ModelSpec[];
-  slots?: Partial<Record<ModelSlot, string>>;
+  slots?: Partial<Record<ModelSlot, string | ModelSpec>>;
 }
 
 export type ModelRegistryInput = ModelSpec[] | ModelRegistryConfig;
@@ -315,22 +343,33 @@ export function createModelRegistry(input: ModelRegistryInput): ModelRegistry {
     byId.set(spec.id, spec);
   }
 
+  const resolveSlotTarget = (slot: ModelSlot, target: string | ModelSpec): ModelSpec => {
+    if (typeof target === 'string') {
+      const match = byId.get(target);
+      if (!match) {
+        throw new Error(
+          slot === 'default'
+            ? `Default model slot references unknown model id "${target}".`
+            : `Model slot "${slot}" references unknown model id "${target}".`,
+        );
+      }
+      return match;
+    }
+    if (!target.id.trim()) {
+      throw new Error(`Model slot "${slot}" requires a non-empty ModelSpec id.`);
+    }
+    return target;
+  };
+
   const slotMap = new Map<ModelSlot, ModelSpec>();
-  const defaultId = declaredSlots.default ?? models[0].id;
-  const defaultSpec = byId.get(defaultId);
-  if (!defaultSpec) {
-    throw new Error(`Default model slot references unknown model id "${defaultId}".`);
-  }
+  const defaultTarget = declaredSlots.default ?? models[0].id;
+  const defaultSpec = resolveSlotTarget('default', defaultTarget);
   slotMap.set('default', defaultSpec);
 
   for (const slot of ['fast', 'reasoning'] as const) {
-    const targetId = declaredSlots[slot];
-    if (targetId !== undefined) {
-      const target = byId.get(targetId);
-      if (!target) {
-        throw new Error(`Model slot "${slot}" references unknown model id "${targetId}".`);
-      }
-      slotMap.set(slot, target);
+    const target = declaredSlots[slot];
+    if (target !== undefined) {
+      slotMap.set(slot, resolveSlotTarget(slot, target));
     }
   }
 
@@ -369,8 +408,11 @@ export function createModelRegistryFromEnv(
   const baseURL = env.AI_BASE_URL?.trim() || DEFAULT_AI_BASE_URL;
   const apiKey = env.AI_API_KEY?.trim() || undefined;
   const defaultModelId = env.AI_MODEL?.trim() || DEFAULT_AI_MODEL;
-  const fastModelId = env.AI_FAST_MODEL?.trim() || defaultModelId;
-  const reasoningModelId = env.AI_REASONING_MODEL?.trim() || DEFAULT_AI_REASONING_MODEL;
+  const rawFastModelId = env.AI_FAST_MODEL?.trim();
+  const rawReasoningModelId = env.AI_REASONING_MODEL?.trim();
+  const fastModelId = rawFastModelId || defaultModelId;
+  const reasoningModelId = rawReasoningModelId || defaultModelId;
+  const reasoningEffort = parseReasoningEffort(env.AI_REASONING_EFFORT);
 
   const provider = createOpenAICompatible({
     name: providerName,
@@ -381,24 +423,60 @@ export function createModelRegistryFromEnv(
     }),
   });
 
-  const byId = new Map<string, ModelSpec>();
-  const register = (modelId: string, capabilities: ModelCapabilities) => {
-    const existing = byId.get(modelId);
-    if (existing) {
-      existing.capabilities = { ...existing.capabilities, ...capabilities };
-      return;
+  const wrappedModels = new Map<string, LanguageModel>();
+  const getWrappedModel = (modelId: string): LanguageModel => {
+    let wrapped = wrappedModels.get(modelId);
+    if (!wrapped) {
+      wrapped = wrapWithReasoningMiddleware(provider.chatModel(modelId));
+      wrappedModels.set(modelId, wrapped);
     }
-    byId.set(modelId, {
-      id: modelId,
-      provider: providerName,
-      model: wrapWithReasoningMiddleware(provider.chatModel(modelId)),
-      capabilities,
-    });
+    return wrapped;
   };
 
-  register(defaultModelId, { structuredOutput: true });
-  register(fastModelId, { structuredOutput: true });
-  register(reasoningModelId, { reasoning: true, structuredOutput: true });
+  // Build distinct per-slot ModelSpecs so shared modelIds never bleed capabilities or effort across slots.
+  const defaultSpec: ModelSpec = {
+    id: defaultModelId,
+    provider: providerName,
+    model: getWrappedModel(defaultModelId),
+    capabilities: {
+      structuredOutput: true,
+      ...(reasoningEffort !== undefined ? { reasoning: reasoningEffort !== 'none' } : {}),
+    },
+    ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
+  };
+
+  const fastSpec: ModelSpec = {
+    id: fastModelId,
+    provider: providerName,
+    model: getWrappedModel(fastModelId),
+    capabilities: {
+      structuredOutput: true,
+    },
+  };
+
+  const reasoningSpec: ModelSpec = {
+    id: reasoningModelId,
+    provider: providerName,
+    model: getWrappedModel(reasoningModelId),
+    capabilities: {
+      structuredOutput: true,
+      ...(reasoningEffort !== undefined
+        ? { reasoning: reasoningEffort !== 'none' }
+        : rawReasoningModelId
+          ? { reasoning: true }
+          : {}),
+    },
+    ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
+  };
+
+  const byId = new Map<string, ModelSpec>();
+  byId.set(defaultSpec.id, defaultSpec);
+  if (!byId.has(fastSpec.id)) {
+    byId.set(fastSpec.id, fastSpec);
+  }
+  if (!byId.has(reasoningSpec.id)) {
+    byId.set(reasoningSpec.id, reasoningSpec);
+  }
 
   for (const extra of options?.extraModels ?? []) {
     byId.set(extra.id, extra);
@@ -407,9 +485,9 @@ export function createModelRegistryFromEnv(
   return createModelRegistry({
     models: Array.from(byId.values()),
     slots: {
-      default: defaultModelId,
-      fast: fastModelId,
-      reasoning: reasoningModelId,
+      default: defaultSpec,
+      fast: fastSpec,
+      reasoning: reasoningSpec,
     },
   });
 }

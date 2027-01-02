@@ -3,14 +3,16 @@ import { MockLanguageModelV4, simulateReadableStream } from 'ai/test';
 import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_AI_MODEL,
-  DEFAULT_AI_REASONING_MODEL,
+  REASONING_EFFORT_LEVELS,
   createModelRegistry,
   createModelRegistryFromEnv,
   createResilientSseFetch,
+  parseReasoningEffort,
   wrapWithReasoningMiddleware,
   type ModelSpec,
 } from './model-registry';
-import { formatSafeStreamError } from './runtime';
+import { createAgentRuntime, formatSafeStreamError } from './runtime';
+import { InMemorySessionStore } from './session-store';
 
 function mockSpec(id: string, provider = 'mock', reasoning = false): ModelSpec {
   return {
@@ -60,7 +62,7 @@ describe('createModelRegistry', () => {
 });
 
 describe('createModelRegistryFromEnv', () => {
-  it('uses Adaption defaults when environment variables are omitted', () => {
+  it('falls back fast and reasoning slots to DEFAULT_AI_MODEL with no phantom model or reasoningEffort when env is omitted', () => {
     const registry = createModelRegistryFromEnv({});
 
     const defaultSpec = registry.resolve('default');
@@ -69,13 +71,17 @@ describe('createModelRegistryFromEnv', () => {
 
     expect(defaultSpec.id).toBe(DEFAULT_AI_MODEL);
     expect(fastSpec.id).toBe(DEFAULT_AI_MODEL);
-    expect(reasoningSpec.id).toBe(DEFAULT_AI_REASONING_MODEL);
-    expect(reasoningSpec.capabilities.reasoning).toBe(true);
-    // fast aliases default when AI_FAST_MODEL is unset, so list() deduplicates.
-    expect(registry.list().map((m) => m.id)).toEqual([
-      DEFAULT_AI_MODEL,
-      DEFAULT_AI_REASONING_MODEL,
-    ]);
+    expect(reasoningSpec.id).toBe(DEFAULT_AI_MODEL);
+    expect(defaultSpec.reasoningEffort).toBeUndefined();
+    expect(fastSpec.reasoningEffort).toBeUndefined();
+    expect(reasoningSpec.reasoningEffort).toBeUndefined();
+    expect(defaultSpec.capabilities.reasoning).toBeUndefined();
+    expect(reasoningSpec.capabilities.reasoning).toBeUndefined();
+    // Per-slot ModelSpecs remain distinct objects even when they share one modelId.
+    expect(defaultSpec).not.toBe(reasoningSpec);
+    expect(defaultSpec).not.toBe(fastSpec);
+    // list() deduplicates shared modelIds cleanly.
+    expect(registry.list().map((m) => m.id)).toEqual([DEFAULT_AI_MODEL]);
   });
 
   it('honors custom AI_* environment variables and supports injecting extra provider models', () => {
@@ -93,10 +99,145 @@ describe('createModelRegistryFromEnv', () => {
 
     expect(registry.resolve('default').id).toBe('my-default');
     expect(registry.resolve('default').provider).toBe('adaption');
+    expect(registry.resolve('default').capabilities.reasoning).toBeUndefined();
     expect(registry.resolve('fast').id).toBe('my-fast');
     expect(registry.resolve('reasoning').id).toBe('my-reasoner');
+    expect(registry.resolve('reasoning').capabilities.reasoning).toBe(true);
+    expect(registry.resolve('reasoning').reasoningEffort).toBeUndefined();
     expect(registry.resolve('google:gemini-2.5-pro')).toBe(extra);
     expect(registry.list()).toHaveLength(4);
+  });
+
+  it('validates AI_REASONING_EFFORT whitelist, ignores blank values, and rejects invalid values', () => {
+    expect(parseReasoningEffort(undefined)).toBeUndefined();
+    expect(parseReasoningEffort('')).toBeUndefined();
+    expect(parseReasoningEffort('   ')).toBeUndefined();
+
+    for (const level of REASONING_EFFORT_LEVELS) {
+      expect(parseReasoningEffort(level)).toBe(level);
+      expect(parseReasoningEffort(`  ${level.toUpperCase()}  `)).toBe(level);
+    }
+
+    expect(() => parseReasoningEffort('turbo')).toThrow(/Invalid AI_REASONING_EFFORT/i);
+    expect(() =>
+      createModelRegistryFromEnv({ AI_MODEL: 'deepseek-v4.1-flash-1017', AI_REASONING_EFFORT: 'ultra' }),
+    ).toThrow(/Invalid AI_REASONING_EFFORT/i);
+  });
+
+  it('attaches reasoningEffort and capabilities.reasoning cleanly while keeping per-slot specs distinct when sharing a modelId', () => {
+    const highRegistry = createModelRegistryFromEnv({
+      AI_MODEL: 'deepseek-v4.1-flash-1017',
+      AI_REASONING_EFFORT: 'high',
+    });
+    const highDefault = highRegistry.resolve('default');
+    const highFast = highRegistry.resolve('fast');
+    const highReasoning = highRegistry.resolve('reasoning');
+
+    expect(highDefault.id).toBe('deepseek-v4.1-flash-1017');
+    expect(highDefault.reasoningEffort).toBe('high');
+    expect(highDefault.capabilities.reasoning).toBe(true);
+    expect(highReasoning.id).toBe('deepseek-v4.1-flash-1017');
+    expect(highReasoning.reasoningEffort).toBe('high');
+    expect(highReasoning.capabilities.reasoning).toBe(true);
+    expect(highFast.id).toBe('deepseek-v4.1-flash-1017');
+    expect(highFast.reasoningEffort).toBeUndefined();
+    expect(highFast.capabilities.reasoning).toBeUndefined();
+    expect(highDefault).not.toBe(highReasoning);
+    expect(highRegistry.list().map((m) => m.id)).toEqual(['deepseek-v4.1-flash-1017']);
+
+    const noneRegistry = createModelRegistryFromEnv({
+      AI_MODEL: 'deepseek-v4.1-flash-1017',
+      AI_REASONING_EFFORT: 'none',
+    });
+    expect(noneRegistry.resolve('default').reasoningEffort).toBe('none');
+    expect(noneRegistry.resolve('default').capabilities.reasoning).toBe(false);
+    expect(noneRegistry.resolve('reasoning').reasoningEffort).toBe('none');
+    expect(noneRegistry.resolve('reasoning').capabilities.reasoning).toBe(false);
+
+    // Explicit AI_REASONING_MODEL matching AI_MODEL keeps default non-reasoning and reasoning capable.
+    const sameIdExplicit = createModelRegistryFromEnv({
+      AI_MODEL: 'shared-model',
+      AI_REASONING_MODEL: 'shared-model',
+    });
+    expect(sameIdExplicit.resolve('default')).not.toBe(sameIdExplicit.resolve('reasoning'));
+    expect(sameIdExplicit.resolve('default').capabilities.reasoning).toBeUndefined();
+    expect(sameIdExplicit.resolve('reasoning').capabilities.reasoning).toBe(true);
+  });
+
+  it('serializes reasoning_effort in the outgoing OpenAI-compatible JSON body ONLY when AI_REASONING_EFFORT is configured', async () => {
+    const sseOk = () =>
+      makeChunkedSseResponse([
+        'data: {"id":"gen-wire","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"finish_reason":null,"delta":{"role":"assistant","content":"OK"}}]}\n\n',
+        'data: {"id":"gen-wire","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"finish_reason":"stop","delta":{}}]}\n\n',
+        'data: [DONE]\n\n',
+      ]);
+
+    const runAndCaptureBody = async (
+      env: Record<string, string | undefined>,
+    ): Promise<Record<string, unknown>> => {
+      let capturedBody: Record<string, unknown> | undefined;
+      const mockFetch: typeof fetch = vi.fn(async (_input, init) => {
+        capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return sseOk();
+      });
+
+      const registry = createModelRegistryFromEnv(env, { fetch: mockFetch });
+      const runtime = createAgentRuntime({
+        modelRegistry: registry,
+        sessionStore: new InMemorySessionStore(),
+        staticSystem: 'Test wire format.',
+      });
+
+      const turn = await runtime.runTurn({
+        actor: { kind: 'anonymous', anonId: 'anon-wire' },
+        message: 'Check holdings',
+      });
+      const reader = turn.stream.getReader();
+      while (!(await reader.read()).done) {
+        // drain stream
+      }
+      await turn.done;
+
+      expect(capturedBody).toBeDefined();
+      return capturedBody!;
+    };
+
+    // Unset AI_REASONING_EFFORT: zero reasoning_effort key on the wire (100% safe for gpt-4o / llama-3.3).
+    const nonReasoningBody = await runAndCaptureBody({
+      AI_BASE_URL: 'https://mock.openai.test/v1',
+      AI_API_KEY: 'test-key',
+      AI_MODEL: 'gpt-4o',
+    });
+    expect(nonReasoningBody.model).toBe('gpt-4o');
+    expect('reasoning_effort' in nonReasoningBody).toBe(false);
+
+    // Blank AI_REASONING_EFFORT: also omitted cleanly.
+    const blankEffortBody = await runAndCaptureBody({
+      AI_BASE_URL: 'https://mock.openai.test/v1',
+      AI_API_KEY: 'test-key',
+      AI_MODEL: 'llama-3.3-70b',
+      AI_REASONING_EFFORT: '   ',
+    });
+    expect('reasoning_effort' in blankEffortBody).toBe(false);
+
+    // Configured AI_REASONING_EFFORT=high: sends reasoning_effort: "high" cleanly.
+    const highEffortBody = await runAndCaptureBody({
+      AI_BASE_URL: 'https://mock.adaption.test/v1',
+      AI_API_KEY: 'test-key',
+      AI_MODEL: 'deepseek-v4.1-flash-1017',
+      AI_REASONING_EFFORT: 'high',
+    });
+    expect(highEffortBody.model).toBe('deepseek-v4.1-flash-1017');
+    expect(highEffortBody.reasoning_effort).toBe('high');
+
+    // Configured AI_REASONING_EFFORT=none: explicitly sends reasoning_effort: "none".
+    const noneEffortBody = await runAndCaptureBody({
+      AI_BASE_URL: 'https://mock.adaption.test/v1',
+      AI_API_KEY: 'test-key',
+      AI_MODEL: 'deepseek-v4.1-flash-1017',
+      AI_REASONING_EFFORT: 'none',
+    });
+    expect(noneEffortBody.reasoning_effort).toBe('none');
   });
 });
 

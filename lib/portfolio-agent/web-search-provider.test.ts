@@ -4,6 +4,7 @@ vi.mock('server-only', () => ({}));
 
 import {
   AdaptionWebSearchProvider,
+  createDefaultWebSearchProvider,
   normalizePublishedDate,
 } from './web-search-provider';
 
@@ -260,5 +261,30 @@ describe('AdaptionWebSearchProvider', () => {
     const timeoutRes = await timeoutProvider.search({ query: 'Ethereum' });
     expect(timeoutRes.results).toEqual([]);
     expect(timeoutRes.error).toBe('Web search timed out.');
+  });
+
+  it('reads AI_MODEL in createDefaultWebSearchProvider with temperature 0 and never forwards reasoning_effort', async () => {
+    let capturedBody: Record<string, unknown> | undefined;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(JSON.stringify({ output: [] }), { status: 200 });
+    });
+
+    try {
+      const provider = createDefaultWebSearchProvider({
+        AI_API_KEY: 'test-key',
+        AI_MODEL: 'deepseek-v4.1-flash-1017',
+        AI_REASONING_EFFORT: 'high',
+      });
+      await provider.search({ query: 'Ethereum gas fees' });
+
+      expect(capturedBody).toBeDefined();
+      expect(capturedBody?.model).toBe('deepseek-v4.1-flash-1017');
+      expect(capturedBody?.temperature).toBe(0);
+      expect('reasoning_effort' in (capturedBody ?? {})).toBe(false);
+      expect('reasoning' in (capturedBody ?? {})).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
