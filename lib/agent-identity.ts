@@ -45,18 +45,25 @@ export interface ResolvedRequestActor {
   mergedAnonymousCount: number;
 }
 
-let fallbackMemoryStore: InMemorySessionStore | null = null;
+const GLOBAL_SESSION_STORE_KEY = Symbol.for('open-portfolio:agent-session-memory-store');
+const GLOBAL_ANON_SECRET_KEY = Symbol.for('open-portfolio:agent-ephemeral-anon-secret');
+
+interface IdentityGlobals {
+  [GLOBAL_SESSION_STORE_KEY]?: InMemorySessionStore;
+  [GLOBAL_ANON_SECRET_KEY]?: string;
+}
+
 let cachedDbUrl: string | null = null;
 let cachedDrizzleStore: SessionStore | null = null;
 let testSessionStoreOverride: SessionStore | null = null;
-let ephemeralFallbackSecret: string | null = null;
 let warnedMissingProdSecret = false;
 
 function getEphemeralFallbackSecret(): string {
-  if (!ephemeralFallbackSecret) {
-    ephemeralFallbackSecret = randomBytes(32).toString('hex');
+  const g = globalThis as IdentityGlobals;
+  if (!g[GLOBAL_ANON_SECRET_KEY]) {
+    g[GLOBAL_ANON_SECRET_KEY] = randomBytes(32).toString('hex');
   }
-  return ephemeralFallbackSecret;
+  return g[GLOBAL_ANON_SECRET_KEY];
 }
 
 export function resolveAnonSecret(env: Record<string, string | undefined> = process.env): string {
@@ -93,15 +100,17 @@ export function getSessionStore(
     return cachedDrizzleStore;
   }
 
-  if (!fallbackMemoryStore) {
-    fallbackMemoryStore = new InMemorySessionStore();
+  const g = globalThis as IdentityGlobals;
+  if (!g[GLOBAL_SESSION_STORE_KEY]) {
+    g[GLOBAL_SESSION_STORE_KEY] = new InMemorySessionStore();
   }
-  return fallbackMemoryStore;
+  return g[GLOBAL_SESSION_STORE_KEY];
 }
 
 export function setSessionStoreForTesting(store: SessionStore | null): void {
   testSessionStoreOverride = store;
-  fallbackMemoryStore = null;
+  const g = globalThis as IdentityGlobals;
+  delete g[GLOBAL_SESSION_STORE_KEY];
   cachedDbUrl = null;
   cachedDrizzleStore = null;
 }
@@ -250,6 +259,34 @@ export function resolveAnonymousPageActor(
     anonId: null,
     setCookieHeaders: [],
   };
+}
+
+/**
+ * Verifies an existing signed agent_anon_id cookie value (e.g., from next/headers cookies())
+ * without issuing a new cookie or touching any database/session store.
+ */
+export function resolveAnonymousPageActorFromCookieValue(
+  rawCookieValue: string | null | undefined,
+  options: { env?: Record<string, string | undefined>; nowMs?: number } = {},
+): string | null {
+  if (!rawCookieValue) return null;
+  const env = options.env ?? process.env;
+  const nowMs = options.nowMs ?? Date.now();
+  const secret = resolveAnonSecret(env);
+  const verified = verifyAnonToken(rawCookieValue, secret, undefined, nowMs);
+  return verified?.anonId ?? null;
+}
+
+/**
+ * Resolves the current actor from Next.js Server Component headers
+ * without issuing unsolicited anonymous cookies.
+ */
+export async function resolveServerActor(
+  incomingHeaders: Headers,
+  options: Omit<ResolveActorOptions, 'issueAnonIfMissing'> = {},
+): Promise<ResolvedRequestActor> {
+  const request = new Request('http://localhost/', { headers: incomingHeaders });
+  return resolveRequestActor(request, { ...options, issueAnonIfMissing: false });
 }
 
 export function applySetCookieHeaders(

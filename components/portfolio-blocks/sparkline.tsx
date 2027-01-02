@@ -1,12 +1,14 @@
 'use client';
 
 import {
+  useId,
   useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import { resolveSeriesTrend, type TrendDirection } from './trend';
 
 export interface SparklinePoint {
   value: number;
@@ -24,6 +26,8 @@ export interface EditorialSparklineProps {
   points: ReadonlyArray<SparklinePoint>;
   highValue?: number | null;
   lowValue?: number | null;
+  trend?: TrendDirection;
+  showOpenReference?: boolean;
   formatAxisValue: (value: number) => ReactNode;
   formatAxisLabel?: (time: string) => string;
   formatScrubLabel?: (time: string) => string;
@@ -85,11 +89,15 @@ export function EditorialSparkline({
   points,
   highValue,
   lowValue,
+  trend,
+  showOpenReference = true,
   formatAxisValue,
   formatAxisLabel = formatSparkDayUtc,
   formatScrubLabel = formatSparkDayUtc,
   onScrubChange,
 }: EditorialSparklineProps) {
+  const rawId = useId();
+  const gradientId = `spark-area-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const plotRef = useRef<HTMLDivElement>(null);
   const touchGestureRef = useRef<{
     pointerId: number;
@@ -209,9 +217,15 @@ export function EditorialSparkline({
     }
   };
 
+  const firstPoint = coords[0] ?? null;
+  const resolvedTrend: TrendDirection = trend ?? resolveSeriesTrend(points);
+  const strokeColor = 'var(--spark-stroke, var(--ink))';
+  const topFillOpacity = resolvedTrend === 'flat' ? '0.10' : '0.18';
+
   return (
     <div
       className="agent-spark-box"
+      data-trend={resolvedTrend}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -225,49 +239,74 @@ export function EditorialSparkline({
           preserveAspectRatio="none"
           aria-hidden="true"
         >
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={strokeColor} stopOpacity={topFillOpacity} />
+              <stop offset="100%" stopColor={strokeColor} stopOpacity="0" />
+            </linearGradient>
+          </defs>
           <line
+            className="agent-spark-grid"
             x1="0"
             y1={TOP_Y}
             x2="100"
             y2={TOP_Y}
             stroke="var(--rule)"
+            strokeOpacity="0.6"
             strokeWidth="1"
             strokeDasharray="2 2"
             vectorEffect="non-scaling-stroke"
           />
           <line
+            className="agent-spark-grid"
             x1="0"
             y1={MID_Y}
             x2="100"
             y2={MID_Y}
             stroke="var(--rule)"
+            strokeOpacity="0.6"
             strokeWidth="1"
             strokeDasharray="2 2"
             vectorEffect="non-scaling-stroke"
           />
           <line
+            className="agent-spark-grid"
             x1="0"
             y1={BOTTOM_Y}
             x2="100"
             y2={BOTTOM_Y}
             stroke="var(--rule)"
+            strokeOpacity="0.6"
             strokeWidth="1"
             strokeDasharray="2 2"
             vectorEffect="non-scaling-stroke"
           />
+          {showOpenReference && firstPoint && (
+            <line
+              className="agent-spark-open-ref"
+              data-ref="open"
+              x1="0"
+              y1={firstPoint.y}
+              x2="100"
+              y2={firstPoint.y}
+              stroke="var(--spark-ref, var(--rule))"
+              strokeWidth="1"
+              strokeDasharray="2 3"
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
           <path
             className="agent-spark-area"
             d={areaPath}
-            fill="var(--ink)"
-            fillOpacity="0.06"
+            fill={`url(#${gradientId})`}
             stroke="none"
           />
           <path
             className="agent-spark-line"
             d={linePath}
             fill="none"
-            stroke="var(--ink)"
-            strokeWidth="1.5"
+            stroke={strokeColor}
+            strokeWidth="1.75"
             strokeLinejoin="round"
             strokeLinecap="round"
             vectorEffect="non-scaling-stroke"

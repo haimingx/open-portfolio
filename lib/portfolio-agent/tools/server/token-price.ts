@@ -16,7 +16,7 @@ import { NATIVE_ID } from '@/lib/constants';
 import { getCoverage, searchTokens } from '@/lib/coverage';
 import { getPortfolio } from '@/lib/fetch-portfolio';
 import { groupTokens } from '@/lib/portfolio';
-import { getChains } from '@/lib/reference';
+import { getChains, getTokenCatalog } from '@/lib/reference';
 import type { PortfolioPageContext } from '../../context';
 import { ChainParamSchema, sanitizeSymbol, sanitizeUntrustedLabel } from './shared';
 
@@ -66,8 +66,9 @@ async function resolveChainDisplayName(chainId: string): Promise<string> {
   return CHAIN_DISPLAY_FALLBACKS[key] ?? key.toUpperCase();
 }
 
-// Canonical EVM token proxies for non-EVM CEX-only majors so BTC / SOL / DOGE / XRP also display real logos.
+// Canonical EVM token proxies for major native & CEX-only symbols so ETH / BTC / SOL / DOGE / XRP always display real logos.
 const CEX_LOGO_PROXIES: Record<string, { chain: string; tokenId: string }> = {
+  ETH: { chain: 'eth', tokenId: NATIVE_ID },
   BTC: { chain: 'eth', tokenId: '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599' },
   SOL: { chain: 'eth', tokenId: '0xd31a59c85ae9d8edefec411d448f90841571b89c' },
   DOGE: { chain: 'bsc', tokenId: '0xba2ae424d960c26247dd6c32edc70b295c744c43' },
@@ -281,77 +282,82 @@ async function resolveWalletHolding(
 }
 
 async function resolveCexLogoUrl(symbol: string): Promise<string | null> {
-  const proxy = CEX_LOGO_PROXIES[symbol];
+  const upper = symbol.toUpperCase();
+  const proxy = CEX_LOGO_PROXIES[upper];
   if (proxy) {
+    const catalog = await getTokenCatalog(proxy.chain).catch(() => null);
+    const catalogLogo = catalog?.logos[proxy.tokenId.toLowerCase()];
+    if (catalogLogo) return catalogLogo;
     const detail = await getCachedTokenDetail(proxy.chain, proxy.tokenId);
     if (detail?.logoUrl) return detail.logoUrl;
   }
   const coverage = await getCoverage().catch(() => null);
   if (!coverage) return null;
+  const { matches } = searchTokens(coverage.tokens, upper, 10);
+  const exact = matches.find((m) => m.symbol.toUpperCase() === upper && m.logoUrl);
+  if (exact?.logoUrl) return exact.logoUrl;
   const nativeChainMatch = coverage.chains.find(
-    (c) => c.nativeSymbol.toUpperCase() === symbol && c.logoUrl,
+    (c) => c.nativeSymbol.toUpperCase() === upper && c.logoUrl,
   );
-  if (nativeChainMatch?.logoUrl) return nativeChainMatch.logoUrl;
-  const { matches } = searchTokens(coverage.tokens, symbol, 10);
-  const exact = matches.find((m) => m.symbol.toUpperCase() === symbol && m.logoUrl);
-  return exact?.logoUrl ?? null;
+  return nativeChainMatch?.logoUrl ?? null;
 }
 
-export const tokenPriceTool = defineServerTool<
-  z.infer<typeof inputSchema>,
-  TokenPricePayload,
-  PortfolioPageContext
->({
-  name: 'get_token_price',
-  description:
-    'Fetches live Chaintable aggregated spot USD price, 24h price change, and optional 7-day OHLCV range/volume for ANY crypto token (ETH, BTC, SOL, USDC, ERC-20 symbols or 0x contract addresses) regardless of whether the current wallet holds it.',
-  inputSchema,
-  execute: async (input, ctx) => {
-    const rawQuery = input.query.trim();
-    const nowSec = Math.floor(Date.now() / 1000);
-    const ts24h = nowSec - 86_400;
-    const activeChain =
-      ctx.pageContext?.view?.chain && ctx.pageContext.view.chain !== 'other'
-        ? ctx.pageContext.view.chain.toLowerCase()
-        : undefined;
-    const preferredChain = input.chain?.trim().toLowerCase() || activeChain;
+export type FetchLiveTokenPriceResult =
+  | { ok: true; payload: TokenPricePayload }
+  | { ok: false; error: string; chain?: string };
 
-    // 1. Contract address lookup (0x...)
-    if (ADDRESS_RE.test(rawQuery)) {
-      const targetChain = preferredChain || 'eth';
-      const tokenId = rawQuery.toLowerCase();
-      const [detail, prices, hist, targetChainName] = await Promise.all([
-        getCachedTokenDetail(targetChain, tokenId),
-        getOnchainTokenPrices(targetChain, [tokenId]).catch(() => new Map()),
-        getOnchainTokenHistoryPrice(targetChain, tokenId, ts24h).catch(() => ({ priceUsd: null })),
-        resolveChainDisplayName(targetChain),
-      ]);
+export async function fetchLiveTokenPrice(params: {
+  query: string;
+  chain?: string;
+  includeHistory?: boolean;
+  pageContext?: PortfolioPageContext;
+}): Promise<FetchLiveTokenPriceResult> {
+  const rawQuery = params.query.trim();
+  const includeHistory = Boolean(params.includeHistory);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const ts24h = nowSec - 86_400;
+  const activeChain =
+    params.pageContext?.view?.chain && params.pageContext.view.chain !== 'other'
+      ? params.pageContext.view.chain.toLowerCase()
+      : undefined;
+  const preferredChain = params.chain?.trim().toLowerCase() || activeChain;
 
-      const spotHit = prices.get(tokenId);
-      const priceUsd = spotHit?.priceUsd ?? detail?.priceUsd ?? null;
-      const updatedAt = spotHit?.timeAt || null;
+  // 1. Contract address lookup (0x...)
+  if (ADDRESS_RE.test(rawQuery)) {
+    const targetChain = preferredChain || 'eth';
+    const tokenId = rawQuery.toLowerCase();
+    const [detail, prices, hist, targetChainName] = await Promise.all([
+      getCachedTokenDetail(targetChain, tokenId),
+      getOnchainTokenPrices(targetChain, [tokenId]).catch(() => new Map()),
+      getOnchainTokenHistoryPrice(targetChain, tokenId, ts24h).catch(() => ({ priceUsd: null })),
+      resolveChainDisplayName(targetChain),
+    ]);
 
-      if (priceUsd === null) {
-        return {
-          llmView: {
-            query: rawQuery,
-            chain: targetChain,
-            error: `No live USD price found for contract ${tokenId} on ${targetChain}.`,
-          },
-        };
-      }
+    const spotHit = prices.get(tokenId);
+    const priceUsd = spotHit?.priceUsd ?? detail?.priceUsd ?? null;
+    const updatedAt = spotHit?.timeAt || null;
 
-      const symbol = sanitizeSymbol(detail?.symbol, tokenId.slice(0, 8));
-      const safeName = sanitizeUntrustedLabel(detail?.name, 48) || symbol;
-      const { change24hUsd, change24hPct } = computeDelta(priceUsd, hist.priceUsd);
-      const [history7d, walletInfo] = await Promise.all([
-        input.includeHistory
-          ? getCexDailyKlines(symbol, 7).then(summarizeKlines).catch(() => undefined)
-          : Promise.resolve(undefined),
-        resolveWalletHolding(ctx.pageContext, symbol, tokenId),
-      ]);
+    if (priceUsd === null) {
+      return {
+        ok: false,
+        chain: targetChain,
+        error: `No live USD price found for contract ${tokenId} on ${targetChain}.`,
+      };
+    }
 
-      const payload: TokenPricePayload = {
+    const symbol = sanitizeSymbol(detail?.symbol, tokenId.slice(0, 8));
+    const safeName = sanitizeUntrustedLabel(detail?.name, 48) || symbol;
+    const { change24hUsd, change24hPct } = computeDelta(priceUsd, hist.priceUsd);
+    const [history7d, walletInfo] = await Promise.all([
+      includeHistory
+        ? getCexDailyKlines(symbol, 7).then(summarizeKlines).catch(() => undefined)
+        : Promise.resolve(undefined),
+      resolveWalletHolding(params.pageContext, symbol, tokenId),
+    ]);
+
+    return {
+      ok: true,
+      payload: {
         symbol,
         name: safeName,
         chain: targetChain,
@@ -366,89 +372,85 @@ export const tokenPriceTool = defineServerTool<
         updatedAt: updatedAt ?? new Date().toISOString(),
         ...(history7d ? { history7d } : {}),
         ...(walletInfo.holding ? { walletHolding: walletInfo.holding } : {}),
-      };
+      },
+    };
+  }
 
+  // 2. Symbol resolution (canonical native -> allowlist catalog -> CEX fallback)
+  const symbol = rawQuery.replace(/^\$/, '').toUpperCase();
+  let matchedChain: string | null = null;
+  let matchedChainName: string | null = null;
+  let matchedTokenId: string | null = null;
+  let matchedName = symbol;
+  let matchedLogoUrl: string | null = null;
+
+  const canonicalNative = CANONICAL_NATIVE_BY_SYMBOL[symbol];
+  if (canonicalNative) {
+    if (symbol === 'ETH' && preferredChain && ETH_NATIVE_CHAINS.has(preferredChain)) {
+      matchedChain = preferredChain;
+      matchedChainName = await resolveChainDisplayName(preferredChain);
+    } else if (!params.chain || params.chain.toLowerCase() === canonicalNative.chain) {
+      matchedChain = canonicalNative.chain;
+      matchedChainName = canonicalNative.chainName;
+    }
+    if (matchedChain) {
+      matchedTokenId = NATIVE_ID;
+      matchedName = canonicalNative.name;
+      const nativeCatalog = await getTokenCatalog(matchedChain).catch(() => null);
+      matchedLogoUrl = nativeCatalog?.logos[NATIVE_ID] ?? null;
+    }
+  }
+
+  if (!matchedChain) {
+    const coverage = await getCoverage().catch(() => null);
+    if (coverage) {
+      const { matches } = searchTokens(coverage.tokens, symbol, 25);
+      const exact = matches.filter((m) => m.symbol.toUpperCase() === symbol);
+      if (exact.length > 0) {
+        exact.sort((a, b) => {
+          if (preferredChain) {
+            const aPref = a.chain === preferredChain ? 1 : 0;
+            const bPref = b.chain === preferredChain ? 1 : 0;
+            if (aPref !== bPref) return bPref - aPref;
+          }
+          const aIdx = CHAIN_PRIORITY.indexOf(a.chain);
+          const bIdx = CHAIN_PRIORITY.indexOf(b.chain);
+          return (aIdx === -1 ? 999 : aIdx) - (bIdx === -1 ? 999 : bIdx);
+        });
+        const best = exact[0];
+        matchedChain = best.chain;
+        matchedChainName = best.chainName;
+        matchedTokenId = best.id;
+        matchedLogoUrl = best.logoUrl;
+      }
+    }
+  }
+
+  // 2a. Fast Chaintable aggregated spot + 24h historical + cached token metadata logo lookup in parallel
+  if (matchedChain && matchedTokenId) {
+    const [prices, hist, detail, history7d, walletInfo] = await Promise.all([
+      getOnchainTokenPrices(matchedChain, [matchedTokenId]).catch(() => new Map()),
+      getOnchainTokenHistoryPrice(matchedChain, matchedTokenId, ts24h).catch(() => ({
+        priceUsd: null,
+      })),
+      matchedLogoUrl
+        ? Promise.resolve(null)
+        : getCachedTokenDetail(matchedChain, matchedTokenId),
+      includeHistory
+        ? getCexDailyKlines(symbol, 7).then(summarizeKlines).catch(() => undefined)
+        : Promise.resolve(undefined),
+      resolveWalletHolding(params.pageContext, symbol, matchedTokenId),
+    ]);
+
+    const spot = prices.get(matchedTokenId);
+    if (spot) {
+      const { change24hUsd, change24hPct } = computeDelta(spot.priceUsd, hist.priceUsd);
+      const resolvedLogo = matchedLogoUrl ?? detail?.logoUrl ?? walletInfo.logoUrl ?? null;
+      const safeSymbol = sanitizeSymbol(symbol);
+      const safeName = sanitizeUntrustedLabel(detail?.name || matchedName, 48) || safeSymbol;
       return {
-        llmView: toTokenPriceLlmView(payload),
-        uiCard: {
-          type: 'token-price',
-          title: `${symbol} Price`,
-          payload,
-        },
-      };
-    }
-
-    // 2. Symbol resolution (canonical native -> allowlist catalog -> CEX fallback)
-    const symbol = rawQuery.replace(/^\$/, '').toUpperCase();
-    let matchedChain: string | null = null;
-    let matchedChainName: string | null = null;
-    let matchedTokenId: string | null = null;
-    let matchedName = symbol;
-    let matchedLogoUrl: string | null = null;
-
-    const canonicalNative = CANONICAL_NATIVE_BY_SYMBOL[symbol];
-    if (canonicalNative) {
-      if (symbol === 'ETH' && preferredChain && ETH_NATIVE_CHAINS.has(preferredChain)) {
-        matchedChain = preferredChain;
-        matchedChainName = await resolveChainDisplayName(preferredChain);
-      } else if (!input.chain || input.chain.toLowerCase() === canonicalNative.chain) {
-        matchedChain = canonicalNative.chain;
-        matchedChainName = canonicalNative.chainName;
-      }
-      if (matchedChain) {
-        matchedTokenId = NATIVE_ID;
-        matchedName = canonicalNative.name;
-      }
-    }
-
-    if (!matchedChain) {
-      const coverage = await getCoverage().catch(() => null);
-      if (coverage) {
-        const { matches } = searchTokens(coverage.tokens, symbol, 25);
-        const exact = matches.filter((m) => m.symbol.toUpperCase() === symbol);
-        if (exact.length > 0) {
-          exact.sort((a, b) => {
-            if (preferredChain) {
-              const aPref = a.chain === preferredChain ? 1 : 0;
-              const bPref = b.chain === preferredChain ? 1 : 0;
-              if (aPref !== bPref) return bPref - aPref;
-            }
-            const aIdx = CHAIN_PRIORITY.indexOf(a.chain);
-            const bIdx = CHAIN_PRIORITY.indexOf(b.chain);
-            return (aIdx === -1 ? 999 : aIdx) - (bIdx === -1 ? 999 : bIdx);
-          });
-          const best = exact[0];
-          matchedChain = best.chain;
-          matchedChainName = best.chainName;
-          matchedTokenId = best.id;
-          matchedLogoUrl = best.logoUrl;
-        }
-      }
-    }
-
-    // 2a. Fast Chaintable aggregated spot + 24h historical + cached token metadata logo lookup in parallel
-    if (matchedChain && matchedTokenId) {
-      const [prices, hist, detail, history7d, walletInfo] = await Promise.all([
-        getOnchainTokenPrices(matchedChain, [matchedTokenId]).catch(() => new Map()),
-        getOnchainTokenHistoryPrice(matchedChain, matchedTokenId, ts24h).catch(() => ({
-          priceUsd: null,
-        })),
-        matchedLogoUrl
-          ? Promise.resolve(null)
-          : getCachedTokenDetail(matchedChain, matchedTokenId),
-        input.includeHistory
-          ? getCexDailyKlines(symbol, 7).then(summarizeKlines).catch(() => undefined)
-          : Promise.resolve(undefined),
-        resolveWalletHolding(ctx.pageContext, symbol, matchedTokenId),
-      ]);
-
-      const spot = prices.get(matchedTokenId);
-      if (spot) {
-        const { change24hUsd, change24hPct } = computeDelta(spot.priceUsd, hist.priceUsd);
-        const resolvedLogo = matchedLogoUrl ?? detail?.logoUrl ?? walletInfo.logoUrl ?? null;
-        const safeSymbol = sanitizeSymbol(symbol);
-        const safeName = sanitizeUntrustedLabel(detail?.name || matchedName, 48) || safeSymbol;
-        const payload: TokenPricePayload = {
+        ok: true,
+        payload: {
           symbol: safeSymbol,
           name: safeName,
           chain: matchedChain,
@@ -463,69 +465,93 @@ export const tokenPriceTool = defineServerTool<
           updatedAt: spot.timeAt || null,
           ...(history7d ? { history7d } : {}),
           ...(walletInfo.holding ? { walletHolding: walletInfo.holding } : {}),
-        };
-
-        return {
-          llmView: toTokenPriceLlmView(payload),
-          uiCard: {
-            type: 'token-price',
-            title: `${symbol} Price`,
-            payload,
-          },
-        };
-      }
-    }
-
-    // 3. CEX multi-exchange fallback (BTC, SOL, DOGE, XRP, SUI, TON, or unlisted EVM symbols)
-    const nowMs = nowSec * 1000;
-    const [cexRates, hourlyKlines, dailyKlines, walletInfo, cexLogoUrl] = await Promise.all([
-      getCexPairRates(symbol).catch(() => null),
-      getCexHourlyKlines(symbol, 28).catch(() => [] as CexDailyKline[]),
-      getCexDailyKlines(symbol, input.includeHistory ? 7 : 2).catch(() => [] as CexDailyKline[]),
-      resolveWalletHolding(ctx.pageContext, symbol, null),
-      resolveCexLogoUrl(symbol).catch(() => null),
-    ]);
-
-    const spotUsd = cexRates?.medianRate ?? hourlyKlines[0]?.close ?? dailyKlines[0]?.close ?? null;
-    if (spotUsd === null) {
-      return {
-        llmView: {
-          query: rawQuery,
-          error: `No live USD price found for "${rawQuery}" on Chaintable spot or CEX feeds.`,
         },
       };
     }
+  }
 
-    const prevClose = findRolling24hReferencePrice(hourlyKlines, dailyKlines, nowMs);
-    const { change24hUsd, change24hPct } = computeDelta(spotUsd, prevClose);
-    const history7d = input.includeHistory ? summarizeKlines(dailyKlines) : undefined;
-    const exchanges = cexRates?.rates.map((r) => r.cexId) ?? [];
+  // 3. CEX multi-exchange fallback (BTC, SOL, DOGE, XRP, SUI, TON, or unlisted EVM symbols)
+  const nowMs = nowSec * 1000;
+  const [cexRates, hourlyKlines, dailyKlines, walletInfo, cexLogoUrl] = await Promise.all([
+    getCexPairRates(symbol).catch(() => null),
+    getCexHourlyKlines(symbol, 28).catch(() => [] as CexDailyKline[]),
+    getCexDailyKlines(symbol, includeHistory ? 7 : 2).catch(() => [] as CexDailyKline[]),
+    resolveWalletHolding(params.pageContext, symbol, null),
+    resolveCexLogoUrl(symbol).catch(() => null),
+  ]);
 
-    const safeSymbol = sanitizeSymbol(symbol);
-    const payload: TokenPricePayload = {
+  const spotUsd = cexRates?.medianRate ?? hourlyKlines[0]?.close ?? dailyKlines[0]?.close ?? null;
+  if (spotUsd === null) {
+    return {
+      ok: false,
+      error: `No live USD price found for "${rawQuery}" on Chaintable spot or CEX feeds.`,
+    };
+  }
+
+  const prevClose = findRolling24hReferencePrice(hourlyKlines, dailyKlines, nowMs);
+  const { change24hUsd, change24hPct } = computeDelta(spotUsd, prevClose);
+  const history7d = includeHistory ? summarizeKlines(dailyKlines) : undefined;
+  const exchanges = cexRates?.rates.map((r) => r.cexId) ?? [];
+
+  const safeSymbol = sanitizeSymbol(symbol);
+  return {
+    ok: true,
+    payload: {
       symbol: safeSymbol,
       name: safeSymbol,
       chain: null,
       chainName: null,
       tokenId: null,
-      logoUrl: walletInfo.logoUrl ?? cexLogoUrl ?? null,
+      logoUrl: walletInfo.logoUrl ?? matchedLogoUrl ?? cexLogoUrl ?? null,
       source: 'cex',
       priceUsd: Number(spotUsd.toPrecision(7)),
       price24hAgoUsd: prevClose !== null ? Number(prevClose.toPrecision(7)) : null,
       change24hUsd,
       change24hPct,
-      updatedAt: cexRates?.updatedAt ?? hourlyKlines[0]?.openTimeAt ?? dailyKlines[0]?.openTimeAt ?? null,
+      updatedAt:
+        cexRates?.updatedAt ??
+        hourlyKlines[0]?.openTimeAt ??
+        dailyKlines[0]?.openTimeAt ??
+        null,
       exchanges,
       ...(history7d ? { history7d } : {}),
       ...(walletInfo.holding ? { walletHolding: walletInfo.holding } : {}),
-    };
+    },
+  };
+}
 
+export const tokenPriceTool = defineServerTool<
+  z.infer<typeof inputSchema>,
+  TokenPricePayload,
+  PortfolioPageContext
+>({
+  name: 'get_token_price',
+  description:
+    'Fetches live Chaintable aggregated spot USD price, 24h price change, and optional 7-day OHLCV range/volume for ANY crypto token (ETH, BTC, SOL, USDC, ERC-20 symbols or 0x contract addresses) regardless of whether the current wallet holds it.',
+  inputSchema,
+  execute: async (input, ctx) => {
+    const rawQuery = input.query.trim();
+    const res = await fetchLiveTokenPrice({
+      query: rawQuery,
+      chain: input.chain,
+      includeHistory: input.includeHistory,
+      pageContext: ctx.pageContext,
+    });
+    if (!res.ok) {
+      return {
+        llmView: {
+          query: rawQuery,
+          ...(res.chain ? { chain: res.chain } : {}),
+          error: res.error,
+        },
+      };
+    }
     return {
-      llmView: toTokenPriceLlmView(payload),
+      llmView: toTokenPriceLlmView(res.payload),
       uiCard: {
         type: 'token-price',
-        title: `${symbol} Price`,
-        payload,
+        title: `${res.payload.symbol} Price`,
+        payload: res.payload,
       },
     };
   },

@@ -105,7 +105,7 @@ export async function POST(request: Request): Promise<Response> {
     }
     spec = resolvedSpec.spec;
   } else {
-    const walletResult = await resolveWalletInputs(parsed.data.wallets!);
+    const walletResult = await resolveWalletInputs(parsed.data.wallets ?? []);
     if (!walletResult.ok) {
       return jsonNoStore({ error: walletResult.error }, 400, {
         setCookieHeaders: actor.setCookieHeaders,

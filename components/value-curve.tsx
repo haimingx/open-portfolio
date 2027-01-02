@@ -5,6 +5,7 @@ import { curve, nearest, plot, X, Y } from '@/lib/curve';
 import { formatMoney, formatStamp } from '@/lib/format';
 import type { HistoryPoint } from '@/lib/types';
 import { useHistory } from '@/lib/use-history';
+import { resolveDeltaTone } from './portfolio-blocks/trend';
 
 const shift = (value: number, from: number) => `${value >= from ? '+' : '−'}${Math.abs((value / from - 1) * 100).toFixed(1)}%`;
 // The label keeps this much room at each end of the box, so it never runs off the card; it flips below a point that sits in
@@ -19,11 +20,14 @@ export function ValueCurve({
   name,
   mirror = false,
   initialPoints,
+  dockReadout = false,
 }: {
   address?: string;
   name: string | null;
   mirror?: boolean;
   initialPoints?: readonly HistoryPoint[];
+  /** Docks the hover readout in the open top-right corner so it never collides with the giant hero value. */
+  dockReadout?: boolean;
 }) {
   // Server-resolved pages pass initialPoints directly so they never trigger a redundant client /history.json read.
   const fetchedPoints = useHistory(initialPoints === undefined ? (address ?? null) : null);
@@ -97,11 +101,32 @@ export function ValueCurve({
         <span className="value-curve-reading" aria-hidden="true">
           <span className="value-curve-guide" style={{ left: `${spot.x}%` }} />
           <span className="value-curve-dot" style={{ left: `${spot.x}%`, top: `${spot.y}%` }} />
-          <span className={`value-curve-label${spot.y < FLIP_BELOW ? ' below' : ''}`} style={{ left: `clamp(${LABEL_MARGIN}px, ${spot.x}%, calc(100% - ${LABEL_MARGIN}px))`, top: `${spot.y}%` }}>
+          <span
+            className={
+              dockReadout
+                ? 'value-curve-label value-curve-label-docked'
+                : `value-curve-label${spot.y < FLIP_BELOW ? ' below' : ''}`
+            }
+            style={
+              dockReadout
+                ? undefined
+                : {
+                    left: `clamp(${LABEL_MARGIN}px, ${spot.x}%, calc(100% - ${LABEL_MARGIN}px))`,
+                    top: `${spot.y}%`,
+                  }
+            }
+          >
             <span className="value-curve-time">{formatStamp(Date.parse(pointAt.time))}</span>
             <span className="value-curve-amounts">
               <span className="value-curve-value">{formatMoney(pointAt.value)}</span>
-              {priced.length > 1 && <span className="value-curve-change">{shift(pointAt.value, priced[0].value)}</span>}
+              {priced.length > 1 && priced[0].value > 0 && (
+                <span
+                  className="value-curve-change"
+                  data-trend={resolveDeltaTone(pointAt.value - priced[0].value)}
+                >
+                  {shift(pointAt.value, priced[0].value)}
+                </span>
+              )}
             </span>
           </span>
         </span>

@@ -122,6 +122,7 @@ export const portfolioPages = pgTable(
     isTemplate: boolean('is_template').default(false).notNull(),
     publishedAt: timestamp('published_at', { withTimezone: true }),
     expiresAt: timestamp('expires_at', { withTimezone: true }),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -131,6 +132,9 @@ export const portfolioPages = pgTable(
     index('portfolio_pages_expires_at_idx')
       .on(table.expiresAt)
       .where(sql`${table.expiresAt} IS NOT NULL`),
+    index('portfolio_pages_deleted_at_idx')
+      .on(table.deletedAt)
+      .where(sql`${table.deletedAt} IS NOT NULL`),
   ],
 );
 

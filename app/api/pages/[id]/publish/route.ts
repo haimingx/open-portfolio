@@ -1,20 +1,15 @@
 import { z } from 'zod';
-import { resolveAnonymousPageActor } from '@/lib/agent-identity';
-import {
-  assertSameOrigin,
-  checkPagePublishRateLimit,
-  extractClientIp,
-} from '@/lib/agent-rate-limit';
+import { assertSameOrigin } from '@/lib/agent-rate-limit';
 import { isDatabaseConfigured } from '@/lib/db';
 import {
+  guardOwnedPageMutation,
   jsonNoStore,
   pageNotFoundResponse,
-  pageRateLimitedResponse,
   pageStorageUnavailableResponse,
   readPageJsonBody,
 } from '@/lib/portfolio-pages/api-helpers';
+import { PAGE_VISIBILITIES } from '@/lib/portfolio-pages/constants';
 import { invalidatePortfolioPageCache } from '@/lib/portfolio-pages/public-loader';
-import { PAGE_VISIBILITIES } from '@/lib/portfolio-pages/spec';
 import { getPortfolioPageStore } from '@/lib/portfolio-pages/store';
 
 interface PublishRouteContext {
@@ -30,10 +25,9 @@ export async function POST(request: Request, context: PublishRouteContext): Prom
     return jsonNoStore({ error: 'Forbidden cross-origin request' }, 403);
   }
 
+  const { id: rawId } = await context.params;
   const bodyResult = await readPageJsonBody(request);
-  if (!bodyResult.ok) {
-    return bodyResult.response;
-  }
+  if (!bodyResult.ok) return bodyResult.response;
 
   const parsed = publishBodySchema.safeParse(bodyResult.data ?? {});
   if (!parsed.success) {
@@ -53,24 +47,14 @@ export async function POST(request: Request, context: PublishRouteContext): Prom
     );
   }
 
-  const { id } = await context.params;
-  if (!id?.trim()) return pageNotFoundResponse();
-
-  const actor = resolveAnonymousPageActor(request, { issueAnonIfMissing: false });
-  if (!actor.anonId) return pageNotFoundResponse();
-
-  const rateLimit = await checkPagePublishRateLimit({
-    ip: extractClientIp(request),
-    actorKey: `a:${actor.anonId}`,
-  });
-  if (!rateLimit.allowed) {
-    return pageRateLimitedResponse(rateLimit.retryAfterSec);
-  }
+  const guarded = await guardOwnedPageMutation(request, rawId, { rateLimit: 'publish' });
+  if (!guarded.ok) return guarded.response;
+  const { id, anonId } = guarded.ctx;
 
   const store = getPortfolioPageStore();
   let updated;
   try {
-    updated = await store.setPageVisibility(id, actor.anonId, parsed.data.visibility);
+    updated = await store.setPageVisibility(id, anonId, parsed.data.visibility);
   } catch (error) {
     console.error('open-portfolio: publishing custom page failed', error);
     return pageStorageUnavailableResponse();
@@ -79,14 +63,11 @@ export async function POST(request: Request, context: PublishRouteContext): Prom
 
   invalidatePortfolioPageCache(updated.slug);
 
-  const url = `/p/${updated.slug}`;
-  const cardUrl = `/p/${updated.slug}/card`;
-
   return jsonNoStore(
     {
       slug: updated.slug,
-      url,
-      cardUrl,
+      url: `/folio/${updated.slug}`,
+      cardUrl: `/folio/${updated.slug}/card`,
       visibility: updated.visibility,
       publishedAt: updated.publishedAt,
       expiresAt: updated.expiresAt,

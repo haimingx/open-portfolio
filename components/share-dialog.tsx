@@ -9,16 +9,60 @@ import { CardPicker } from './card-picker';
 import { ShareTools } from './share-tools';
 
 // The dialog every card is shared from: its preview, its layout and style, and the actions on it.
-export function ShareFrame({ title, tabs, card, onCardChange, imageFor, preloadKey, url, post, fileName, alt, onClose, hidePicker = false }: {
-  title: string; tabs?: ReactNode; card: CardStyle; onCardChange: (card: CardStyle) => void; imageFor: (card: CardStyle) => string; preloadKey: string; url: string; post: string; fileName: string; alt: string; onClose: () => void; hidePicker?: boolean;
+export function ShareFrame({
+  title,
+  tabs,
+  card,
+  onCardChange,
+  imageFor,
+  preloadKey,
+  url,
+  post,
+  fileName,
+  alt,
+  onClose,
+  hidePicker = false,
+  scoped = false,
+  footer,
+}: {
+  title: string;
+  tabs?: ReactNode;
+  card: CardStyle;
+  onCardChange: (card: CardStyle) => void;
+  imageFor: (card: CardStyle) => string;
+  preloadKey: string;
+  url: string;
+  post: string;
+  fileName: string;
+  alt: string;
+  onClose: () => void;
+  hidePicker?: boolean;
+  /** Renders centered inside a positioned ancestor container (e.g. Folio editor canvas) instead of viewport top-layer. */
+  scoped?: boolean;
+  footer?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const copyButton = useRef<HTMLButtonElement>(null);
   // showModal focuses the first focusable element (the close button), then focus moves to the main action, Copy link.
   useEffect(() => {
-    dialog.current?.showModal();
+    if (!scoped) {
+      dialog.current?.showModal();
+    }
     copyButton.current?.focus();
-  }, []);
+  }, [scoped]);
+
+  useEffect(() => {
+    if (!scoped) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [scoped, onClose]);
+
   const image = imageFor(card);
   // The server renders the preview per style, about 0.3–0.5 seconds the first time; until the new image arrives the old one stays, marked as loading.
   const [shown, setShown] = useState<string | null>(null);
@@ -30,24 +74,60 @@ export function ShareFrame({ title, tabs, card, onCardChange, imageFor, preloadK
     preloaded.current.add(preloadKey);
     for (const style of CARD_STYLES) if (imageFor(style) !== shown) new Image().src = imageFor(style);
   });
+
+  const handleCloseClick = () => {
+    if (scoped) {
+      onClose();
+    } else {
+      dialog.current?.close();
+    }
+  };
+
+  const body = (
+    <div className="body">
+      <div className="share-head">
+        <h2 id="share-title">{title}</h2>
+        {tabs}
+        <button type="button" className="icon-btn" aria-label="Close" onClick={handleCloseClick}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13" /></svg>
+        </button>
+      </div>
+      <div className="share-preview" aria-busy={loading}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- rendered per style by the card route, which sets cache headers */}
+        <img src={image} alt={`Share card: ${alt}`} width={1200} height={630} onLoad={() => setShown(image)} onError={() => setShown(image)} />
+      </div>
+      {!hidePicker && <CardPicker card={card} onChange={onCardChange} />}
+      <ShareTools url={url} image={image} post={post} copyRef={copyButton} alt={alt} fileName={fileName} />
+      {footer}
+    </div>
+  );
+
+  if (scoped) {
+    return (
+      <div
+        className="share-scoped-backdrop"
+        data-testid="share-scoped-backdrop"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        <div
+          className="share-dialog share-dialog-scoped"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="share-title"
+          data-testid="share-scoped-dialog"
+        >
+          {body}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <dialog ref={dialog} className="share-dialog" aria-labelledby="share-title" onClose={onClose}
       onClick={(e) => { if (e.target === dialog.current) dialog.current.close(); }}>
-      <div className="body">
-        <div className="share-head">
-          <h2 id="share-title">{title}</h2>
-          {tabs}
-          <button className="icon-btn" aria-label="Close" onClick={() => dialog.current?.close()}>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13" /></svg>
-          </button>
-        </div>
-        <div className="share-preview" aria-busy={loading}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- rendered per style by the card route, which sets cache headers */}
-          <img src={image} alt={`Share card: ${alt}`} width={1200} height={630} onLoad={() => setShown(image)} onError={() => setShown(image)} />
-        </div>
-        {!hidePicker && <CardPicker card={card} onChange={onCardChange} />}
-        <ShareTools url={url} image={image} post={post} copyRef={copyButton} alt={alt} fileName={fileName} />
-      </div>
+      {body}
     </dialog>
   );
 }

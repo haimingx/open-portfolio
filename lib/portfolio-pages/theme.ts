@@ -1,12 +1,9 @@
-import { CARD_DESIGNS, cardRamp, eraColor, fadeBackground } from '@/lib/card';
-import { eraSideVars, layerSideVars, pageStyleCss } from '@/lib/page-style';
+import { CARD_DESIGNS, fadeBackground } from '@/lib/card';
+import { pageStyleCss } from '@/lib/page-style';
 import type { CardStyle } from '@/lib/view-state';
-import { PAGE_PALETTES, type PageColorMode, type PagePalette } from './spec';
+import { PAGE_PALETTES, type PageColorMode, type PagePalette } from './constants';
 
 export type PageDesign = (typeof CARD_DESIGNS)[CardStyle];
-
-// Single source of truth: custom portfolio pages share the exact 4 host CARD_DESIGNS palettes.
-export const PAGE_DESIGNS: Record<PagePalette, PageDesign> = CARD_DESIGNS;
 
 export function isPagePalette(value: string | null | undefined): value is PagePalette {
   return typeof value === 'string' && (PAGE_PALETTES as readonly string[]).includes(value);
@@ -21,29 +18,6 @@ export function pageSideBackground(palette: PagePalette, color: string): string 
   if (d.layout === 'side') return splitBackground(color);
   return null;
 }
-
-export function pageRamp(
-  palette: PagePalette,
-  layerCount: number,
-): Array<{ color: string; ink: string }> {
-  const d = CARD_DESIGNS[palette];
-  return cardRamp(palette, layerCount).map((color) => ({ color, ink: d.text[0] }));
-}
-
-export function pageEraColor(palette: PagePalette, band: number): { color: string; ink: string } {
-  const d = CARD_DESIGNS[palette];
-  const color = eraColor(palette, band);
-  return { color, ink: color === d.restBg ? d.restInk : d.text[0] };
-}
-
-export const pageLayerSideVars = (
-  palette: PagePalette,
-  index: number,
-  count: number,
-): Record<string, string> => layerSideVars(palette, index, count);
-
-export const pageEraSideVars = (palette: PagePalette, band: number): Record<string, string> =>
-  eraSideVars(palette, band);
 
 export function pageSwatchBackground(d: PageDesign): string {
   const bands = `linear-gradient(180deg, ${d.ramp[2]} 0 50%, ${d.ramp[5]} 50%)`;
@@ -131,8 +105,8 @@ function darkPaletteVars(includeSurface: boolean): string {
 
 /**
  * Generates host palette CSS: delegates directly to host pageStyleCss() for `:root` so
- * public `/p/[slug]` pages respect the site-wide ThemeToggle 1:1 with `/[address]` and `/vs/`,
- * and scopes tokens cleanly to isolated Studio preview surfaces when a container selector is passed.
+ * public `/folio/[slug]` pages respect the site-wide ThemeToggle 1:1 with `/[address]` and `/vs/`,
+ * and scopes tokens cleanly to isolated Folio preview surfaces when a container selector is passed.
  */
 export function scopedPageStyleCss(
   palette: PagePalette,

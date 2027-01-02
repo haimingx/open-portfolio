@@ -1,5 +1,6 @@
 // Small single-color icons that take the text color, plus the Open Portfolio brand strata mark.
 // Brand marks for OpenAI and Claude are from Simple Icons (CC0).
+import { useId } from 'react';
 
 export function SiteIcon({ size = 14, className }: { size?: number; className?: string }) {
   return (
@@ -35,6 +36,56 @@ export function SparklesIcon({ size = 16, className }: { size?: number; classNam
     >
       <path d="M6.8 2.6L8.05 6.75L12.2 8L8.05 9.25L6.8 13.4L5.55 9.25L1.4 8L5.55 6.75Z" />
       <path d="M12.6 1.5L13.15 3.15L14.8 3.7L13.15 4.25L12.6 5.9L12.05 4.25L10.4 3.7L12.05 3.15Z" strokeWidth="1.15" />
+    </svg>
+  );
+}
+
+export function AssistantSparkle({
+  size = 16,
+  active = false,
+  className,
+}: {
+  size?: number;
+  active?: boolean;
+  className?: string;
+}) {
+  const gradientId = `strata-sparkle-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const classes = ['agent-brand-icon', active ? 'is-streaming' : '', className ?? '']
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      className={classes}
+      aria-hidden="true"
+      data-assistant-icon="sparkles"
+      data-active={active ? 'true' : 'false'}
+    >
+      <defs>
+        <linearGradient
+          id={gradientId}
+          x1="3"
+          y1="1.5"
+          x2="13"
+          y2="14.5"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop className="agent-spark-stop-1" offset="0%" stopColor="#C4EC4A" />
+          <stop className="agent-spark-stop-2" offset="48%" stopColor="#4AD46C" />
+          <stop className="agent-spark-stop-3" offset="100%" stopColor="#0E9F58" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M6.8 1.9L8.25 6.55L12.9 8L8.25 9.45L6.8 14.1L5.35 9.45L0.7 8L5.35 6.55Z"
+        fill={`url(#${gradientId})`}
+      />
+      <path
+        d="M12.75 1.1L13.38 3.02L15.3 3.65L13.38 4.28L12.75 6.2L12.12 4.28L10.2 3.65L12.12 3.02Z"
+        fill={`url(#${gradientId})`}
+      />
     </svg>
   );
 }
@@ -80,6 +131,57 @@ export function CheckIcon({ className }: { className?: string }) {
   return (
     <svg className={className} width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
       <path d="m2.5 7.5 3 3 6-7" />
+    </svg>
+  );
+}
+
+export function PlusIcon({ size = 14, className }: { size?: number; className?: string }) {
+  return (
+    <svg className={className} width={size} height={size} viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+      <path d="M7 2.5v9M2.5 7h9" />
+    </svg>
+  );
+}
+
+export function CloseIcon({ size = 14, className }: { size?: number; className?: string }) {
+  return (
+    <svg className={className} width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+      <path d="M4 4l8 8M12 4l-8 8" />
+    </svg>
+  );
+}
+
+export function ExternalArrowIcon({ size = 12, className }: { size?: number; className?: string }) {
+  return (
+    <svg className={className} width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+      <path d="M6.5 3.5h6v6" />
+      <path d="M12.25 3.75 4 12" />
+    </svg>
+  );
+}
+
+export function ChevronDownIcon({
+  size = 11,
+  open = false,
+  className,
+}: {
+  size?: number;
+  open?: boolean;
+  className?: string;
+}) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      aria-hidden="true"
+      style={open ? { transform: 'rotate(180deg)', transition: 'transform 140ms ease' } : { transition: 'transform 140ms ease' }}
+    >
+      <path d="M3 4.5 6 7.5l3-3" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

@@ -1,790 +1,280 @@
 import 'server-only';
 
-import { compareWallets, type Comparison } from '@/lib/compare';
+import { compareWallets } from '@/lib/compare';
+import { logoUrl, NATIVE_ID } from '@/lib/constants';
 import { getPortfolio as defaultGetPortfolio } from '@/lib/fetch-portfolio';
-import { formatDay, formatMoney, shortAddress } from '@/lib/format';
 import { getHistory as defaultGetHistory } from '@/lib/history';
+import { splitLayers } from '@/lib/portfolio';
 import {
-  analyzePortfolioRisks,
-  groupTokens,
-  healthLevel,
-  splitLayers,
-  type Others,
-} from '@/lib/portfolio';
-import { sanitizeSymbol, sanitizeUntrustedLabel } from '@/lib/portfolio-agent/tools/server/shared';
-import { storyData, type Story } from '@/lib/story';
-import type { ChainMeta, ChainTotal, HistoryPoint, Portfolio } from '@/lib/types';
+  fetchEnrichedTransfersForWallet as defaultFetchTransfers,
+  type FetchEnrichedTransfersResult,
+} from '@/lib/portfolio-agent/tools/server/recent-transfers';
 import {
-  combineHistorySeries,
-  combinePortfolioData,
-  computeStablecoinSharePct,
-  queryPortfolioHoldings,
-  summarizeHistoryPoints,
-  type HistorySummary,
-  type QueriedPositionRow,
-  type QueriedTokenRow,
-} from './aggregate';
-import type { KpiMetric, PageBlock, PageSpecV1, PageWallet } from './spec';
+  fetchLiveTokenPrice as defaultFetchTokenPrice,
+  type FetchLiveTokenPriceResult,
+} from '@/lib/portfolio-agent/tools/server/token-price';
+import { getChains, getTokenCatalog } from '@/lib/reference';
+import { sanitizeSymbol } from '@/lib/sanitize';
+import { storyData } from '@/lib/story';
+import type { ChainMeta, HistoryPoint, Portfolio } from '@/lib/types';
+import { resolveWalletRoute } from '@/lib/wallet-route';
+import { combineHistorySeries, combinePortfolioData } from './aggregate';
+import {
+  applyLensOverrides,
+  extractSpecProtocols,
+  extractSpecSymbols,
+  hasTokenBlocks,
+  hasWalletBlocks,
+  requiresComparePair,
+} from './entities';
+import {
+  parseLensSearchParams,
+  type FolioLensInput,
+  type RawSearchParams,
+} from './lens-url';
+import { resolveBlock } from './resolve-blocks';
+import {
+  collectHistoryWalletIds,
+  fetchHistoryWithBudget,
+  fetchSanitizedPortfolios,
+} from './resolve-wallets';
+import type {
+  FolioDisplayMode,
+  ResolvedActivityFeedBlock,
+  ResolvedActivityTransfer,
+  ResolvedFolioLens,
+  ResolvedMarketBenchmarkBlock,
+  ResolvedMarketBenchmarkItem,
+  ResolvedMastheadCompare,
+  ResolvedPageMasthead,
+  ResolvedPortfolioPageData,
+  ResolvedTokenChartBlock,
+} from './resolved-types';
+import type { PageBlock, PageSpecV1, PageWallet } from './spec';
+import { isRawContractSymbol } from './wallet-identity';
 
-export interface ResolvedWalletSummary {
-  id: string;
-  address: string;
-  ensName: string | null;
-  label: string | null;
-  displayLabel: string;
-  path: string;
-  totalUsd: number;
-  debtUsd: number;
-  chainCount: number;
-  age: string | null;
-}
+const BENCHMARK_SYMBOL_ALIASES: Record<string, readonly string[]> = {
+  ETH: ['ETH', 'WETH', 'STETH', 'WSTETH', 'CBETH', 'RETH'],
+  BTC: ['BTC', 'WBTC', 'CBBTC', 'TBTC'],
+  POL: ['POL', 'MATIC'],
+  MATIC: ['MATIC', 'POL'],
+};
 
-export interface ResolvedMastheadCompare {
-  first: ResolvedWalletSummary;
-  second: ResolvedWalletSummary;
-  verdict: Comparison;
-  firstCurve: HistoryPoint[];
-  secondCurve: HistoryPoint[];
-  firstLayers: ChainTotal[];
-  firstOthers: Others | null;
-  secondLayers: ChainTotal[];
-  secondOthers: Others | null;
-}
+const BENCHMARK_CHAIN_IDS: Record<string, string> = {
+  ETH: 'eth',
+  POL: 'matic',
+  MATIC: 'matic',
+  BNB: 'bsc',
+  AVAX: 'avax',
+  FTM: 'ftm',
+  MNT: 'mnt',
+  SOL: 'sol',
+  ARB: 'arb',
+  OP: 'op',
+};
 
-export interface ResolvedPageMasthead {
-  title: string;
-  subtitle: string | null;
-  mode: PageSpecV1['hero']['mode'];
-  scope: PageSpecV1['hero']['scope'];
-  showCurve: boolean;
-  generatedAt: number;
-  totalUsd: number;
-  debtUsd: number;
-  tokensUsd: number;
-  positionsUsd: number;
-  chainCount: number;
-  failedChains: string[];
-  wallets: ResolvedWalletSummary[];
-  story: Story | null;
-  compare: ResolvedMastheadCompare | null;
-  curvePoints: HistoryPoint[];
-  // Underlying hero chain layers & others for compact mastheads and OG cards.
-  heroLayers: ChainTotal[];
-  heroOthers: Others | null;
-}
-
-export interface ResolvedKpiItem {
-  metric: KpiMetric;
-  label: string;
-  formatted: string;
-  sublabel?: string;
-  tone?: 'default' | 'positive' | 'negative' | 'low' | 'critical';
-}
-
-export interface ResolvedKpiStripBlock {
-  id: string;
-  type: 'kpi-strip';
-  title?: string;
-  walletId: string;
-  items: ResolvedKpiItem[];
-}
-
-export interface ResolvedChainStrataBlock {
-  id: string;
-  type: 'chain-strata';
-  title?: string;
-  walletId: string;
-  variant: 'layers' | 'story' | 'bar';
-  totalUsd: number;
-  chains: ChainTotal[];
-  layers: ChainTotal[];
-  others: Others | null;
-  story: Story | null;
-}
-
-export interface ResolvedTrendChartBlock {
-  id: string;
-  type: 'trend-chart';
-  title?: string;
-  walletId: string;
-  points: HistoryPoint[];
-  summary: HistorySummary | null;
-}
-
-export interface ResolvedHoldingsTableBlock {
-  id: string;
-  type: 'holdings-table';
-  title?: string;
-  walletId: string;
-  kind: 'all' | 'tokens' | 'positions';
-  filter: 'all' | 'unpriced' | 'dust';
-  chainFilter: string | null;
-  chainDisplayName: string | null;
-  totalUsd: number;
-  totalMatchedCount: number;
-  tokens: QueriedTokenRow[];
-  positions: QueriedPositionRow[];
-  chainNames: Record<string, string>;
-  chainLogos: Record<string, string | null>;
-}
-
-export interface ResolvedDebtPosition {
-  key: string;
-  protocol: string;
-  chain: string;
-  chainName: string;
-  kind: string;
-  netUsd: number;
-  debtUsd: number;
-  health: number | null;
-  liquidationBufferPct: number | null;
-  severity: 'critical' | 'low' | null;
-  supplied: Array<{ symbol: string; valueUsd: number }>;
-  borrowed: Array<{ symbol: string; valueUsd: number }>;
-}
-
-export interface ResolvedDefiRiskBlock {
-  id: string;
-  type: 'defi-risk';
-  title?: string;
-  walletId: string;
-  chainFilter: string | null;
-  showHealthySummary: boolean;
-  totalUsd: number;
-  totalDebtUsd: number;
-  largestHolding: { name: string; valueUsd: number; sharePct: number } | null;
-  largestChain: { id: string; name: string; sharePct: number } | null;
-  criticalCount: number;
-  lowHealthCount: number;
-  unpricedCount: number;
-  zeroPriceCount: number;
-  failedChains: string[];
-  debtPositions: ResolvedDebtPosition[];
-}
-
-export interface ResolvedCompareSide {
-  id: string;
-  address: string;
-  path: string;
-  label: string;
-  totalUsd: number;
-  debtUsd: number;
-  debtRatioPct: number;
-  chainCount: number;
-  positionCount: number;
-  criticalCount: number;
-  lowHealthCount: number;
-  failedChains: string[];
-  age: string | null;
-  topTokens: Array<{ symbol: string; valueUsd: number }>;
-}
-
-export interface ResolvedWalletCompareBlock {
-  id: string;
-  type: 'wallet-compare';
-  title?: string;
-  first: ResolvedCompareSide;
-  second: ResolvedCompareSide;
-  verdict: Comparison;
-  sharedChains: string[];
-  onlyFirstChains: string[];
-  onlySecondChains: string[];
-  sharedTokens: Array<{ symbol: string; firstValueUsd: number; secondValueUsd: number }>;
-  onlyFirstTopTokens: Array<{ symbol: string; valueUsd: number }>;
-  onlySecondTopTokens: Array<{ symbol: string; valueUsd: number }>;
-}
-
-export interface ResolvedNarrativeBlock {
-  id: string;
-  type: 'narrative';
-  title?: string;
-  tone: 'editorial' | 'callout';
-  markdown: string;
-}
-
-export type ResolvedPageBlock =
-  | ResolvedKpiStripBlock
-  | ResolvedChainStrataBlock
-  | ResolvedTrendChartBlock
-  | ResolvedHoldingsTableBlock
-  | ResolvedDefiRiskBlock
-  | ResolvedWalletCompareBlock
-  | ResolvedNarrativeBlock;
-
-export interface ResolvedPortfolioPageData {
-  masthead: ResolvedPageMasthead;
-  blocks: ResolvedPageBlock[];
-  resolvedAt: number;
-}
+const BENCHMARK_ETH_CATALOG_IDS: Record<string, string> = {
+  ETH: NATIVE_ID,
+  BTC: '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599',
+};
 
 export interface ResolvePageDataOptions {
   getPortfolio?: (address: string) => Promise<Portfolio>;
   getHistory?: (address: string, chains: ChainMeta[], now?: number) => Promise<HistoryPoint[]>;
+  getTransfers?: (params: {
+    address: string;
+    portfolio: Portfolio;
+    chain?: string;
+    limit: number;
+  }) => Promise<FetchEnrichedTransfersResult>;
+  getTokenPrice?: (params: {
+    query: string;
+    includeHistory: boolean;
+  }) => Promise<FetchLiveTokenPriceResult>;
+  resolveWallet?: (
+    raw: string,
+  ) => Promise<{ address: string; name: string | null } | null>;
+  lens?: ResolvedFolioLens;
+  rawLens?: RawSearchParams | FolioLensInput | null;
   historyBudgetMs?: number;
   now?: number;
 }
 
-function sanitizePortfolio(portfolio: Portfolio, specWallet?: PageWallet): Portfolio {
-  const safeName = sanitizeUntrustedLabel(specWallet?.ensName ?? portfolio.name, 80) || null;
-  return {
-    ...portfolio,
-    name: safeName,
-    chains: portfolio.chains.map((c) => ({
-      ...c,
-      name: sanitizeUntrustedLabel(c.name, 40) || c.id,
-    })),
-    tokens: portfolio.tokens.map((t) => ({
-      ...t,
-      symbol: sanitizeSymbol(t.symbol),
-    })),
-    positions: portfolio.positions.map((p) => ({
-      ...p,
-      protocol: sanitizeUntrustedLabel(p.protocol, 48) || 'Protocol',
-      kind: sanitizeUntrustedLabel(p.kind, 48) || 'Position',
-      assets: p.assets.map((a) => sanitizeSymbol(a)),
-      supplied: p.supplied.map((a) => ({ ...a, symbol: sanitizeSymbol(a.symbol) })),
-      borrowed: p.borrowed.map((a) => ({ ...a, symbol: sanitizeSymbol(a.symbol) })),
-      rewards: p.rewards.map((a) => ({ ...a, symbol: sanitizeSymbol(a.symbol) })),
-    })),
-    failedChains: portfolio.failedChains.map((f) => ({
-      ...f,
-      name: sanitizeUntrustedLabel(f.name, 40) || f.id,
-    })),
-  };
-}
-
-function buildWalletSummary(wallet: PageWallet, portfolio: Portfolio): ResolvedWalletSummary {
-  const ensName = portfolio.name;
-  const label = wallet.label ? sanitizeUntrustedLabel(wallet.label, 40) || null : null;
-  const displayLabel = label ?? ensName ?? shortAddress(wallet.address);
-  const story = storyData(portfolio);
-  return {
-    id: wallet.id,
-    address: wallet.address,
-    ensName,
-    label,
-    displayLabel,
-    path: ensName ?? wallet.address,
-    totalUsd: Number(portfolio.total.toFixed(2)),
-    debtUsd: Number(portfolio.debt.toFixed(2)),
-    chainCount: portfolio.chains.length,
-    age: story?.age ?? null,
-  };
-}
-
-function collectHistoryWalletIds(spec: PageSpecV1): Set<string> {
-  const needed = new Set<string>();
-  const addScope = (scopeId: string) => {
-    if (scopeId === 'all') {
-      for (const w of spec.wallets) needed.add(w.id);
-    } else {
-      needed.add(scopeId);
-    }
-  };
-
-  if (spec.hero.showCurve) {
-    if (spec.hero.mode === 'compare' && spec.wallets.length >= 2) {
-      needed.add(spec.wallets[0].id);
-      needed.add(spec.wallets[1].id);
-    } else if (spec.hero.scope === 'primary') {
-      needed.add(spec.wallets[0].id);
-    } else {
-      addScope('all');
-    }
-  }
-
-  for (const block of spec.blocks) {
-    if (block.type === 'trend-chart') {
-      addScope(block.walletId);
-    } else if (block.type === 'kpi-strip' && block.metrics.includes('seven_day_change_pct')) {
-      addScope(block.walletId);
-    }
-  }
-
-  return needed;
-}
-
-async function fetchHistoryWithBudget(
-  address: string,
-  portfolio: Portfolio,
-  getHistoryFn: (address: string, chains: ChainMeta[], now?: number) => Promise<HistoryPoint[]>,
-  budgetMs?: number,
-  now?: number,
-): Promise<HistoryPoint[]> {
-  if (portfolio.chains.length === 0) return [];
-  const chains: ChainMeta[] = portfolio.chains.map((c) => ({
-    id: c.id,
-    name: c.name,
-    chainId: 0,
-    logoUrl: c.logoUrl,
-    nativeSymbol: '',
-    firstSeen: c.firstSeen,
-  }));
-
-  const work = getHistoryFn(address, chains, now).catch(() => [] as HistoryPoint[]);
-  if (!budgetMs || budgetMs <= 0) {
-    return work;
-  }
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<HistoryPoint[]>((resolve) => {
-    timer = setTimeout(() => resolve([]), budgetMs);
-  });
-  try {
-    return await Promise.race([work, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function applyMaxChains(
-  layers: ChainTotal[],
-  others: Others | null,
-  maxChains?: number,
-): { layers: ChainTotal[]; others: Others | null } {
-  if (!maxChains || layers.length <= maxChains) {
-    return { layers, others };
-  }
-  // Layers are ordered smallest-to-largest; keep the largest maxChains layers and fold the smallest overflow into others.
-  const overflowCount = layers.length - maxChains;
-  const overflow = layers.slice(0, overflowCount);
-  const kept = layers.slice(overflowCount);
-  const mergedOthersChains = [...overflow, ...(others?.chains ?? [])].sort(
-    (a, b) => b.value - a.value,
+function isFolioLensInput(raw: RawSearchParams | FolioLensInput): raw is FolioLensInput {
+  return (
+    !(raw instanceof URLSearchParams) &&
+    typeof raw === 'object' &&
+    raw !== null &&
+    Array.isArray((raw as FolioLensInput).addresses) &&
+    Array.isArray((raw as FolioLensInput).tokens)
   );
-  return {
-    layers: kept,
-    others: {
-      chains: mergedOthersChains,
-      value: mergedOthersChains.reduce((s, c) => s + c.value, 0),
-      share: mergedOthersChains.reduce((s, c) => s + c.share, 0),
-    },
-  };
-}
-
-function resolveKpiMetric(
-  metric: KpiMetric,
-  portfolio: Portfolio,
-  historyPoints: readonly HistoryPoint[],
-): ResolvedKpiItem {
-  const risks = analyzePortfolioRisks(portfolio);
-
-  switch (metric) {
-    case 'total_net_worth':
-      return {
-        metric,
-        label: 'Net Worth',
-        formatted: formatMoney(portfolio.total),
-      };
-    case 'total_debt':
-      return {
-        metric,
-        label: 'Total Debt',
-        formatted: formatMoney(portfolio.debt),
-        ...(portfolio.debt > 0 && portfolio.total > 0
-          ? { sublabel: `${((portfolio.debt / portfolio.total) * 100).toFixed(1)}% of net worth` }
-          : {}),
-      };
-    case 'chain_count':
-      return {
-        metric,
-        label: 'Active Chains',
-        formatted: String(portfolio.chains.length),
-      };
-    case 'token_count':
-      return {
-        metric,
-        label: 'Tokens',
-        formatted: String(portfolio.tokens.length),
-      };
-    case 'position_count':
-      return {
-        metric,
-        label: 'DeFi Positions',
-        formatted: String(portfolio.positions.length),
-      };
-    case 'top_holding_share':
-      return {
-        metric,
-        label: 'Top Holding',
-        formatted: risks.largestHolding ? `${risks.largestHolding.share.toFixed(1)}%` : '—',
-        ...(risks.largestHolding ? { sublabel: risks.largestHolding.name } : {}),
-      };
-    case 'top_chain_share':
-      return {
-        metric,
-        label: 'Top Chain',
-        formatted: risks.largestChain ? `${risks.largestChain.share.toFixed(1)}%` : '—',
-        ...(risks.largestChain ? { sublabel: risks.largestChain.name } : {}),
-      };
-    case 'stablecoin_share': {
-      const pct = computeStablecoinSharePct(portfolio);
-      return {
-        metric,
-        label: 'Stablecoin Share',
-        formatted: `${pct.toFixed(1)}%`,
-      };
-    }
-    case 'lowest_health_factor': {
-      const lowest = risks.lowestHealthPosition;
-      if (!lowest || lowest.health === null) {
-        return {
-          metric,
-          label: 'Lowest Health',
-          formatted: 'None',
-          sublabel: 'No borrowed health factor',
-        };
-      }
-      const level = healthLevel(lowest.health);
-      return {
-        metric,
-        label: 'Lowest Health',
-        formatted: lowest.health.toFixed(2),
-        sublabel: lowest.protocol,
-        tone: level ?? 'default',
-      };
-    }
-    case 'seven_day_change_pct': {
-      const summary = summarizeHistoryPoints(historyPoints);
-      if (!summary || summary.deltaPct === null) {
-        return {
-          metric,
-          label: '7d Change',
-          formatted: '—',
-        };
-      }
-      const sign = summary.deltaPct > 0 ? '+' : '';
-      return {
-        metric,
-        label: '7d Change',
-        formatted: `${sign}${summary.deltaPct.toFixed(1)}%`,
-        sublabel: `${summary.deltaUsd >= 0 ? '+' : ''}${formatMoney(summary.deltaUsd)}`,
-        tone: summary.deltaPct > 0 ? 'positive' : summary.deltaPct < 0 ? 'negative' : 'default',
-      };
-    }
-    case 'wallet_age': {
-      const story = storyData(portfolio);
-      return {
-        metric,
-        label: 'On-Chain Age',
-        formatted: story?.age ?? '—',
-        ...(story ? { sublabel: `Since ${formatDay(story.since)}` } : {}),
-      };
-    }
-  }
-}
-
-function buildCompareSide(
-  wallet: PageWallet,
-  portfolio: Portfolio,
-  summary: ResolvedWalletSummary,
-): ResolvedCompareSide {
-  const grouped = groupTokens(portfolio.tokens, true);
-  const risks = analyzePortfolioRisks(portfolio, grouped);
-  return {
-    id: wallet.id,
-    address: wallet.address,
-    path: summary.path,
-    label: summary.displayLabel,
-    totalUsd: Number(portfolio.total.toFixed(2)),
-    debtUsd: Number(portfolio.debt.toFixed(2)),
-    debtRatioPct: portfolio.total > 0 ? Number(((portfolio.debt / portfolio.total) * 100).toFixed(1)) : 0,
-    chainCount: portfolio.chains.length,
-    positionCount: portfolio.positions.length,
-    criticalCount: risks.criticalPositions.length,
-    lowHealthCount: risks.lowHealthPositions.length,
-    failedChains: portfolio.failedChains.map((c) => c.name),
-    age: summary.age,
-    topTokens: grouped.slice(0, 5).map((g) => ({
-      symbol: g.symbol,
-      valueUsd: Number(g.value.toFixed(2)),
-    })),
-  };
-}
-
-function resolveBlock(
-  block: PageBlock,
-  getScopedPortfolio: (walletId: string) => Portfolio,
-  getScopedHistory: (walletId: string) => HistoryPoint[],
-  walletsById: Map<string, PageWallet>,
-  portfoliosById: Map<string, Portfolio>,
-  summariesById: Map<string, ResolvedWalletSummary>,
-): ResolvedPageBlock {
-  switch (block.type) {
-    case 'kpi-strip': {
-      const p = getScopedPortfolio(block.walletId);
-      const history = block.metrics.includes('seven_day_change_pct')
-        ? getScopedHistory(block.walletId)
-        : [];
-      return {
-        id: block.id,
-        type: 'kpi-strip',
-        ...(block.title ? { title: block.title } : {}),
-        walletId: block.walletId,
-        items: block.metrics.map((metric) => resolveKpiMetric(metric, p, history)),
-      };
-    }
-
-    case 'chain-strata': {
-      const p = getScopedPortfolio(block.walletId);
-      const split = splitLayers(p.chains);
-      const bounded = applyMaxChains(split.layers, split.others, block.maxChains);
-      const story = block.variant === 'story' ? storyData(p) : null;
-      return {
-        id: block.id,
-        type: 'chain-strata',
-        ...(block.title ? { title: block.title } : {}),
-        walletId: block.walletId,
-        variant: block.variant,
-        totalUsd: p.total,
-        chains: p.chains,
-        layers: bounded.layers,
-        others: bounded.others,
-        story,
-      };
-    }
-
-    case 'trend-chart': {
-      const points = getScopedHistory(block.walletId);
-      return {
-        id: block.id,
-        type: 'trend-chart',
-        ...(block.title ? { title: block.title } : {}),
-        walletId: block.walletId,
-        points,
-        summary: summarizeHistoryPoints(points),
-      };
-    }
-
-    case 'holdings-table': {
-      const p = getScopedPortfolio(block.walletId);
-      const queried = queryPortfolioHoldings(p, {
-        kind: block.kind,
-        chain: block.chain,
-        symbol: block.symbol,
-        filter: block.filter,
-        minUsd: block.minUsd,
-        merge: block.merge,
-        limit: block.limit,
-      });
-      const chainNames = Object.fromEntries(p.chains.map((c) => [c.id, c.name]));
-      const chainLogos = Object.fromEntries(p.chains.map((c) => [c.id, c.logoUrl]));
-      return {
-        id: block.id,
-        type: 'holdings-table',
-        ...(block.title ? { title: block.title } : {}),
-        walletId: block.walletId,
-        kind: block.kind,
-        filter: queried.filter,
-        chainFilter: queried.chainFilter,
-        chainDisplayName: queried.chainDisplayName,
-        totalUsd: p.total,
-        totalMatchedCount: queried.totalMatchedCount,
-        tokens: queried.tokens,
-        positions: queried.positions,
-        chainNames,
-        chainLogos,
-      };
-    }
-
-    case 'defi-risk': {
-      const p = getScopedPortfolio(block.walletId);
-      const chainFilter = block.chain?.toLowerCase() ?? null;
-      const scopedPositions = chainFilter
-        ? p.positions.filter((pos) => pos.chain === chainFilter)
-        : p.positions;
-      const scopedPortfolio: Portfolio = chainFilter
-        ? {
-            ...p,
-            chains: p.chains.filter((c) => c.id === chainFilter),
-            tokens: p.tokens.filter((t) => t.chain === chainFilter),
-            positions: scopedPositions,
-            total: p.chains.find((c) => c.id === chainFilter)?.value ?? 0,
-            debt: scopedPositions.reduce((sum, pos) => sum + pos.debt, 0),
-          }
-        : p;
-      const grouped = groupTokens(scopedPortfolio.tokens, true);
-      const risks = analyzePortfolioRisks(scopedPortfolio, grouped);
-      const chainName = (id: string) => p.chains.find((c) => c.id === id)?.name ?? id;
-
-      return {
-        id: block.id,
-        type: 'defi-risk',
-        ...(block.title ? { title: block.title } : {}),
-        walletId: block.walletId,
-        chainFilter,
-        showHealthySummary: block.showHealthySummary,
-        totalUsd: Number(scopedPortfolio.total.toFixed(2)),
-        totalDebtUsd: Number(risks.totalDebt.toFixed(2)),
-        largestHolding: risks.largestHolding
-          ? {
-              name: risks.largestHolding.name,
-              valueUsd: Number(risks.largestHolding.value.toFixed(2)),
-              sharePct: Number(risks.largestHolding.share.toFixed(1)),
-            }
-          : null,
-        largestChain: risks.largestChain
-          ? {
-              id: risks.largestChain.id,
-              name: risks.largestChain.name,
-              sharePct: Number(risks.largestChain.share.toFixed(1)),
-            }
-          : null,
-        criticalCount: risks.criticalPositions.length,
-        lowHealthCount: risks.lowHealthPositions.length,
-        unpricedCount: scopedPortfolio.tokens.filter((t) => t.price === null).length,
-        zeroPriceCount: scopedPortfolio.tokens.filter((t) => t.price === 0).length,
-        failedChains: p.failedChains.map((c) => c.name),
-        debtPositions: risks.borrowedPositions.map((pos, idx) => ({
-          key: `${pos.chain}:${pos.poolId}:${idx}`,
-          protocol: pos.protocol,
-          chain: pos.chain,
-          chainName: chainName(pos.chain),
-          kind: pos.kind,
-          netUsd: Number(pos.net.toFixed(2)),
-          debtUsd: Number(pos.debt.toFixed(2)),
-          health: pos.health !== null ? Number(pos.health.toFixed(2)) : null,
-          liquidationBufferPct:
-            pos.health !== null
-              ? pos.health > 1
-                ? Number((((pos.health - 1) / pos.health) * 100).toFixed(1))
-                : 0
-              : null,
-          severity: pos.health !== null ? healthLevel(pos.health) : null,
-          supplied: pos.supplied
-            .slice(0, 4)
-            .map((a) => ({ symbol: a.symbol, valueUsd: Number(a.value.toFixed(2)) })),
-          borrowed: pos.borrowed
-            .slice(0, 4)
-            .map((a) => ({ symbol: a.symbol, valueUsd: Number(a.value.toFixed(2)) })),
-        })),
-      };
-    }
-
-    case 'wallet-compare': {
-      const wA = walletsById.get(block.firstWalletId)!;
-      const wB = walletsById.get(block.secondWalletId)!;
-      const pA = portfoliosById.get(block.firstWalletId)!;
-      const pB = portfoliosById.get(block.secondWalletId)!;
-      const sA = summariesById.get(block.firstWalletId)!;
-      const sB = summariesById.get(block.secondWalletId)!;
-
-      const verdict = compareWallets(pA, pB);
-      const chainsA = new Set(pA.chains.map((c) => c.id));
-      const chainsB = new Set(pB.chains.map((c) => c.id));
-      const sharedChains = [...chainsA].filter((id) => chainsB.has(id));
-      const onlyFirstChains = [...chainsA].filter((id) => !chainsB.has(id));
-      const onlySecondChains = [...chainsB].filter((id) => !chainsA.has(id));
-
-      const groupedA = groupTokens(pA.tokens, true);
-      const groupedB = groupTokens(pB.tokens, true);
-
-      const mapA = new Map<string, { symbol: string; valueUsd: number }>();
-      for (const g of groupedA) {
-        const key = g.symbol.toUpperCase();
-        const prev = mapA.get(key);
-        mapA.set(key, { symbol: g.symbol, valueUsd: (prev?.valueUsd ?? 0) + g.value });
-      }
-      const mapB = new Map<string, { symbol: string; valueUsd: number }>();
-      for (const g of groupedB) {
-        const key = g.symbol.toUpperCase();
-        const prev = mapB.get(key);
-        mapB.set(key, { symbol: g.symbol, valueUsd: (prev?.valueUsd ?? 0) + g.value });
-      }
-
-      const sharedTokens = [...mapA.entries()]
-        .filter(([sym]) => mapB.has(sym))
-        .map(([sym, entryA]) => {
-          const entryB = mapB.get(sym)!;
-          return {
-            symbol: entryA.symbol,
-            firstValueUsd: Number(entryA.valueUsd.toFixed(2)),
-            secondValueUsd: Number(entryB.valueUsd.toFixed(2)),
-          };
-        })
-        .sort((x, y) => y.firstValueUsd + y.secondValueUsd - (x.firstValueUsd + x.secondValueUsd))
-        .slice(0, 8);
-
-      const onlyFirstTopTokens = [...mapA.entries()]
-        .filter(([sym]) => !mapB.has(sym))
-        .map(([, e]) => ({ symbol: e.symbol, valueUsd: Number(e.valueUsd.toFixed(2)) }))
-        .sort((x, y) => y.valueUsd - x.valueUsd)
-        .slice(0, 4);
-
-      const onlySecondTopTokens = [...mapB.entries()]
-        .filter(([sym]) => !mapA.has(sym))
-        .map(([, e]) => ({ symbol: e.symbol, valueUsd: Number(e.valueUsd.toFixed(2)) }))
-        .sort((x, y) => y.valueUsd - x.valueUsd)
-        .slice(0, 4);
-
-      return {
-        id: block.id,
-        type: 'wallet-compare',
-        ...(block.title ? { title: block.title } : {}),
-        first: buildCompareSide(wA, pA, sA),
-        second: buildCompareSide(wB, pB, sB),
-        verdict,
-        sharedChains,
-        onlyFirstChains,
-        onlySecondChains,
-        sharedTokens,
-        onlyFirstTopTokens,
-        onlySecondTopTokens,
-      };
-    }
-
-    case 'narrative':
-      return {
-        id: block.id,
-        type: 'narrative',
-        ...(block.title ? { title: block.title } : {}),
-        tone: block.tone,
-        markdown: block.markdown,
-      };
-  }
 }
 
 /**
- * Live-only page data resolver: deduplicates wallet addresses, reads getPortfolio() in parallel
- * through the shared 60s cache, selectively fetches 7-day history only when needed, sanitizes
- * untrusted on-chain labels, and computes typed render payloads for masthead + all blocks.
+ * Resolves URL lens query overrides (?address=, ?vs=, ?token=) into an effective read-time
+ * PageSpecV1 without mutating stored specs. Unresolvable ENS/addresses degrade cleanly into
+ * an inline lensError while preserving default rendering.
  */
-export async function resolvePortfolioPageData(
+export async function resolveLensForSpec(
   spec: PageSpecV1,
-  options: ResolvePageDataOptions = {},
-): Promise<ResolvedPortfolioPageData> {
-  const getPortfolioFn = options.getPortfolio ?? defaultGetPortfolio;
-  const getHistoryFn = options.getHistory ?? defaultGetHistory;
+  rawSearchParams?: RawSearchParams | FolioLensInput | null,
+  resolveWalletFn: (
+    raw: string,
+  ) => Promise<{ address: string; name: string | null } | null> = resolveWalletRoute,
+): Promise<ResolvedFolioLens> {
+  const defaultAddresses = spec.wallets.map((w) => w.ensName ?? w.address);
+  const defaultTokens = extractSpecSymbols(spec);
 
-  // 1. Deduplicate addresses defensively and fetch live portfolios in parallel.
-  const uniqueAddresses = [...new Set(spec.wallets.map((w) => w.address.toLowerCase()))];
-  const rawEntries = await Promise.all(
-    uniqueAddresses.map(async (address) => [address, await getPortfolioFn(address)] as const),
-  );
-  const rawByAddress = new Map<string, Portfolio>(rawEntries);
-
-  const walletsById = new Map<string, PageWallet>();
-  const portfoliosById = new Map<string, Portfolio>();
-  const summariesById = new Map<string, ResolvedWalletSummary>();
-  const sanitizedPortfolios: Portfolio[] = [];
-
-  for (const w of spec.wallets) {
-    const raw = rawByAddress.get(w.address.toLowerCase())!;
-    const clean = sanitizePortfolio(raw, w);
-    walletsById.set(w.id, w);
-    portfoliosById.set(w.id, clean);
-    summariesById.set(w.id, buildWalletSummary(w, clean));
-    sanitizedPortfolios.push(clean);
+  if (!rawSearchParams) {
+    return {
+      effectiveSpec: spec,
+      isLensOverridden: false,
+      isAddressOverridden: false,
+      isTokenOverridden: false,
+      lensError: null,
+      activeAddresses: defaultAddresses,
+      activeTokens: defaultTokens,
+    };
   }
 
-  const combinedPortfolio = combinePortfolioData(sanitizedPortfolios);
-  const primaryPortfolio = sanitizedPortfolios[0];
+  const parsed = isFolioLensInput(rawSearchParams)
+    ? rawSearchParams
+    : parseLensSearchParams(rawSearchParams);
 
-  // 2. Selectively fetch 7-day history only for wallets required by hero.showCurve, trend-chart, or seven_day_change_pct KPI.
+  let lensError: string | null = parsed.error;
+  let resolvedWallets: PageWallet[] | undefined;
+
+  if (parsed.addresses.length > 0) {
+    const lookups = await Promise.all(
+      parsed.addresses.map(async (raw) => ({
+        raw,
+        route: await resolveWalletFn(raw).catch(() => null),
+      })),
+    );
+    const seen = new Set<string>();
+    const valid: PageWallet[] = [];
+    for (const item of lookups) {
+      if (!item.route) {
+        if (!lensError) {
+          lensError = `Could not resolve "${item.raw}".`;
+        }
+        continue;
+      }
+      const lower = item.route.address.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      valid.push({
+        id: `w${valid.length + 1}`,
+        address: lower,
+        ...(item.route.name ? { ensName: item.route.name } : {}),
+      });
+    }
+    if (valid.length > 0) {
+      resolvedWallets = valid;
+    }
+  }
+
+  const applied = applyLensOverrides(spec, {
+    wallets: resolvedWallets,
+    tokens: parsed.tokens,
+  });
+
+  return {
+    effectiveSpec: applied.spec,
+    isLensOverridden: applied.isOverridden,
+    isAddressOverridden: applied.isAddressOverridden,
+    isTokenOverridden: applied.isTokenOverridden,
+    lensError,
+    activeAddresses: applied.spec.wallets.map((w) => w.ensName ?? w.address),
+    activeTokens:
+      applied.isTokenOverridden && parsed.tokens.length > 0
+        ? parsed.tokens
+        : extractSpecSymbols(applied.spec),
+  };
+}
+
+/**
+ * Live-only page data resolver: resolves optional URL lens overrides, skips wallet RPCs
+ * entirely when wallets[] is empty (Mode A market / Mode C template), deduplicates wallet
+ * & token fetches in parallel, sanitizes untrusted labels, and computes typed render payloads.
+ */
+export async function resolvePortfolioPageData(
+  baseSpec: PageSpecV1,
+  options: ResolvePageDataOptions = {},
+): Promise<ResolvedPortfolioPageData> {
+  const now = options.now ?? Date.now();
+  const lens =
+    options.lens ??
+    (options.rawLens
+      ? await resolveLensForSpec(baseSpec, options.rawLens, options.resolveWallet)
+      : {
+          effectiveSpec: baseSpec,
+          isLensOverridden: false,
+          isAddressOverridden: false,
+          isTokenOverridden: false,
+          lensError: null,
+          activeAddresses: baseSpec.wallets.map((w) => w.ensName ?? w.address),
+          activeTokens: extractSpecSymbols(baseSpec),
+        });
+  const spec = lens.effectiveSpec;
+  const specHasWalletBlocks = hasWalletBlocks(spec);
+  const specRequiresCompare = requiresComparePair(spec);
+  const specHasTokenBlocks = hasTokenBlocks(spec);
+  const specSymbols = extractSpecSymbols(spec);
+  const specProtocols = extractSpecProtocols(spec);
+
+  const displayMode: FolioDisplayMode =
+    spec.wallets.length === 0
+      ? specHasWalletBlocks
+        ? 'template-prompt'
+        : 'market'
+      : spec.hero.mode === 'compare' && spec.wallets.length >= 2
+        ? 'compare'
+        : 'wallet';
+
+  const getPortfolioFn = options.getPortfolio ?? defaultGetPortfolio;
+  const getHistoryFn = options.getHistory ?? defaultGetHistory;
+  const getTransfersFn =
+    options.getTransfers ??
+    ((params: { address: string; portfolio: Portfolio; chain?: string; limit: number }) =>
+      defaultFetchTransfers({
+        address: params.address,
+        portfolio: params.portfolio,
+        chain: params.chain,
+        limit: params.limit,
+      }));
+  const getTokenPriceFn =
+    options.getTokenPrice ??
+    ((params: { query: string; includeHistory: boolean }) =>
+      defaultFetchTokenPrice({
+        query: params.query,
+        includeHistory: params.includeHistory,
+      }));
+
+  // 1. Fetch live portfolios ONLY when effective spec has bound wallets (0 RPCs in Mode A / Mode C).
+  const { walletsById, portfoliosById, summariesById, portfolios: sanitizedPortfolios } =
+    await fetchSanitizedPortfolios(spec.wallets, getPortfolioFn);
+
+  const emptyPortfolio: Portfolio = {
+    address: '',
+    name: null,
+    total: 0,
+    debt: 0,
+    chains: [],
+    tokens: [],
+    positions: [],
+    failedChains: [],
+    generatedAt: now,
+  };
+  const combinedPortfolio =
+    sanitizedPortfolios.length > 0 ? combinePortfolioData(sanitizedPortfolios) : emptyPortfolio;
+  const primaryPortfolio = sanitizedPortfolios[0] ?? emptyPortfolio;
+
+  // 2. Selectively fetch 7-day history only when wallets exist and hero/blocks need history.
   const historyWalletIds = collectHistoryWalletIds(spec);
   const historyByAddress = new Map<string, HistoryPoint[]>();
 
-  if (historyWalletIds.size > 0) {
+  if (spec.wallets.length > 0 && historyWalletIds.size > 0) {
     const neededAddresses = [
       ...new Set(
         [...historyWalletIds]
@@ -796,7 +286,7 @@ export async function resolvePortfolioPageData(
     const historyEntries = await Promise.all(
       neededAddresses.map(async (addr) => {
         const walletObj = spec.wallets.find((w) => w.address.toLowerCase() === addr);
-        const portfolio = walletObj ? portfoliosById.get(walletObj.id)! : rawByAddress.get(addr)!;
+        const portfolio = walletObj ? portfoliosById.get(walletObj.id)! : emptyPortfolio;
         const points = await fetchHistoryWithBudget(
           addr,
           portfolio,
@@ -820,6 +310,7 @@ export async function resolvePortfolioPageData(
 
   let combinedHistoryCache: HistoryPoint[] | null = null;
   const getScopedHistory = (walletId: string): HistoryPoint[] => {
+    if (spec.wallets.length === 0) return [];
     if (walletId === 'all') {
       if (!combinedHistoryCache) {
         const series = spec.wallets.map(
@@ -834,13 +325,313 @@ export async function resolvePortfolioPageData(
     return historyByAddress.get(w.address.toLowerCase()) ?? [];
   };
 
-  // 3. Build masthead payload.
+  // 3. Resolve optional live auxiliary feeds (activity-feed, token-chart, market-benchmark) in parallel.
+  const activityFeedByBlockId = new Map<string, ResolvedActivityFeedBlock>();
+  const marketBenchmarkByBlockId = new Map<string, ResolvedMarketBenchmarkBlock>();
+  const tokenChartByBlockId = new Map<string, ResolvedTokenChartBlock>();
+
+  const activityBlocks =
+    spec.wallets.length > 0
+      ? spec.blocks.filter(
+          (b): b is Extract<PageBlock, { type: 'activity-feed' }> => b.type === 'activity-feed',
+        )
+      : [];
+  const benchmarkBlocks = spec.blocks.filter(
+    (b): b is Extract<PageBlock, { type: 'market-benchmark' }> => b.type === 'market-benchmark',
+  );
+  const tokenChartBlocks = spec.blocks.filter(
+    (b): b is Extract<PageBlock, { type: 'token-chart' }> => b.type === 'token-chart',
+  );
+  const hasMarketQuotes = benchmarkBlocks.length > 0 || tokenChartBlocks.length > 0;
+
+  const baseChainLogos: Record<string, string | null> = {};
+  for (const c of combinedPortfolio.chains) {
+    const cid = c.id.toLowerCase();
+    if (c.logoUrl) baseChainLogos[cid] = c.logoUrl;
+  }
+
+  const needsChainsMeta =
+    (activityBlocks.length > 0 &&
+      activityBlocks.some((b) => b.chain && !baseChainLogos[b.chain.toLowerCase()])) ||
+    hasMarketQuotes;
+
+  const [chainsMeta, ethCatalog] =
+    needsChainsMeta || hasMarketQuotes
+      ? await Promise.all([
+          needsChainsMeta ? getChains().catch(() => []) : Promise.resolve([]),
+          hasMarketQuotes ? getTokenCatalog('eth').catch(() => null) : Promise.resolve(null),
+        ])
+      : [[], null];
+
+  for (const c of chainsMeta) {
+    const cid = c.id.toLowerCase();
+    if (!baseChainLogos[cid]) baseChainLogos[cid] = logoUrl(c.logo_url);
+  }
+
+  const portfolioTokenByKey = new Map<string, { symbol: string; logoUrl: string | null }>();
+  const portfolioTokenById = new Map<string, { symbol: string; logoUrl: string | null }>();
+  const portfolioTokenLogosBySymbol = new Map<string, string>();
+  for (const tok of combinedPortfolio.tokens) {
+    const idLower = tok.tokenId.toLowerCase();
+    const key = `${tok.chain.toLowerCase()}:${idLower}`;
+    const cleanSym = isRawContractSymbol(tok.symbol, idLower) ? '' : tok.symbol.trim();
+    if (cleanSym || tok.logoUrl) {
+      const prevKey = portfolioTokenByKey.get(key);
+      portfolioTokenByKey.set(key, {
+        symbol: prevKey?.symbol || cleanSym,
+        logoUrl: prevKey?.logoUrl ?? tok.logoUrl ?? null,
+      });
+      const prevId = portfolioTokenById.get(idLower);
+      portfolioTokenById.set(idLower, {
+        symbol: prevId?.symbol || cleanSym,
+        logoUrl: prevId?.logoUrl ?? tok.logoUrl ?? null,
+      });
+    }
+    if (tok.logoUrl && cleanSym) {
+      const sym = cleanSym.toUpperCase();
+      if (!portfolioTokenLogosBySymbol.has(sym)) {
+        portfolioTokenLogosBySymbol.set(sym, tok.logoUrl);
+      }
+    }
+  }
+
+  const resolveBenchmarkLogoFallback = (symbol: string): string | null => {
+    const upper = symbol.trim().toUpperCase();
+    const ethCatalogId = BENCHMARK_ETH_CATALOG_IDS[upper];
+    if (ethCatalogId && ethCatalog?.logos[ethCatalogId]) {
+      return ethCatalog.logos[ethCatalogId];
+    }
+    const candidates = BENCHMARK_SYMBOL_ALIASES[upper] ?? [upper];
+    for (const candidate of candidates) {
+      const hit = portfolioTokenLogosBySymbol.get(candidate);
+      if (hit) return hit;
+    }
+    const chainId = BENCHMARK_CHAIN_IDS[upper];
+    if (chainId && baseChainLogos[chainId]) {
+      return baseChainLogos[chainId];
+    }
+    return null;
+  };
+
+  const symbolNeedsHistory = new Map<string, boolean>();
+  for (const block of tokenChartBlocks) {
+    symbolNeedsHistory.set(block.symbol.toUpperCase(), true);
+  }
+  for (const block of benchmarkBlocks) {
+    for (const sym of block.symbols) {
+      const upper = sym.toUpperCase();
+      symbolNeedsHistory.set(upper, (symbolNeedsHistory.get(upper) ?? false) || block.includeTrend);
+    }
+  }
+  const tokenQuoteBySymbol = new Map<string, ResolvedMarketBenchmarkItem>();
+
+  await Promise.all([
+    ...activityBlocks.map(async (block) => {
+      const targetWallets =
+        block.walletId === 'all'
+          ? spec.wallets
+          : spec.wallets.filter((w) => w.id === block.walletId);
+      const uniqueTargets = [
+        ...new Map(targetWallets.map((w) => [w.address.toLowerCase(), w])).values(),
+      ];
+
+      const settled = await Promise.allSettled(
+        uniqueTargets.map((w) =>
+          getTransfersFn({
+            address: w.address,
+            portfolio: portfoliosById.get(w.id) ?? combinedPortfolio,
+            chain: block.chain,
+            limit: Math.min(15, Math.max(block.limit, 10)),
+          }),
+        ),
+      );
+
+      const allChains = new Set<string>();
+      const blockChainLogos: Record<string, string | null> = { ...baseChainLogos };
+      const collected: ResolvedActivityTransfer[] = [];
+      const seenTx = new Set<string>();
+      let filteredNoiseCount = 0;
+      const errorMsgs: string[] = [];
+
+      for (const result of settled) {
+        if (result.status !== 'fulfilled') {
+          errorMsgs.push('Recent transfers temporarily unavailable.');
+          continue;
+        }
+        const val = result.value;
+        for (const ch of val.chains) allChains.add(ch);
+        if (val.chainLogos) {
+          for (const [cid, url] of Object.entries(val.chainLogos)) {
+            if (url && !blockChainLogos[cid.toLowerCase()]) {
+              blockChainLogos[cid.toLowerCase()] = url;
+            }
+          }
+        }
+        filteredNoiseCount += val.filteredNoiseCount;
+        if (val.errors.length > 0 && val.transfers.length === 0) {
+          errorMsgs.push(...val.errors);
+        }
+        for (const tx of val.transfers) {
+          if (block.direction !== 'all' && tx.direction !== block.direction) continue;
+          if (
+            block.minUsd !== undefined &&
+            block.minUsd > 0 &&
+            (tx.valueUsd === null || tx.valueUsd < block.minUsd)
+          ) {
+            continue;
+          }
+          const dedupeKey = `${tx.chain}:${tx.txHash}:${tx.tokenId}:${tx.direction}`;
+          if (seenTx.has(dedupeKey)) continue;
+          seenTx.add(dedupeKey);
+          const idLower = tx.tokenId.toLowerCase();
+          const tokHit =
+            portfolioTokenByKey.get(`${tx.chain.toLowerCase()}:${idLower}`) ??
+            portfolioTokenById.get(idLower);
+          const txHasRealSymbol = !isRawContractSymbol(tx.symbol, tx.tokenId);
+          const resolvedSymbol = txHasRealSymbol
+            ? tx.symbol!.trim()
+            : tokHit?.symbol
+              ? sanitizeSymbol(tokHit.symbol, '') || null
+              : null;
+          const isUnverifiedToken = !resolvedSymbol;
+          const fallbackLogo =
+            tx.logoUrl ??
+            tokHit?.logoUrl ??
+            (resolvedSymbol ? portfolioTokenLogosBySymbol.get(resolvedSymbol.toUpperCase()) : undefined) ??
+            null;
+          collected.push({
+            ...tx,
+            symbol: resolvedSymbol,
+            ...(isUnverifiedToken ? { isUnverifiedToken: true } : { isUnverifiedToken: undefined }),
+            ...(fallbackLogo ? { logoUrl: fallbackLogo } : {}),
+          });
+        }
+      }
+
+      collected.sort((a, b) => (Date.parse(b.timestamp) || 0) - (Date.parse(a.timestamp) || 0));
+      const sliced = collected.slice(0, block.limit);
+      const actualChains = [
+        ...new Set(sliced.map((tx) => tx.chain.toLowerCase()).filter(Boolean)),
+      ];
+
+      activityFeedByBlockId.set(block.id, {
+        id: block.id,
+        type: 'activity-feed',
+        ...(block.title ? { title: block.title } : {}),
+        span: block.span,
+        walletId: block.walletId,
+        chainFilter: block.chain?.toLowerCase() ?? null,
+        chains: actualChains.length > 0 ? actualChains : [...allChains],
+        chainLogos: blockChainLogos,
+        direction: block.direction,
+        ...(block.minUsd !== undefined ? { minUsd: block.minUsd } : {}),
+        filteredNoiseCount,
+        transfers: sliced,
+        ...(collected.length === 0 && errorMsgs.length > 0 ? { error: errorMsgs[0] } : {}),
+      });
+    }),
+
+    ...[...symbolNeedsHistory.entries()].map(async ([sym, includeHistory]) => {
+      try {
+        const res = await getTokenPriceFn({ query: sym, includeHistory });
+        if (res.ok) {
+          const payload = res.payload;
+          const points7d = (payload.history7d?.points ?? [])
+            .filter((pt) => typeof pt.close === 'number' && Number.isFinite(pt.close))
+            .map((pt) => ({ time: pt.time, value: pt.close }));
+          const resolvedLogo =
+            payload.logoUrl || resolveBenchmarkLogoFallback(payload.symbol || sym);
+          tokenQuoteBySymbol.set(sym, {
+            symbol: payload.symbol,
+            name: payload.name,
+            logoUrl: resolvedLogo,
+            source: payload.source,
+            chainName: payload.chainName,
+            priceUsd: payload.priceUsd,
+            price24hAgoUsd: payload.price24hAgoUsd,
+            change24hUsd: payload.change24hUsd,
+            change24hPct: payload.change24hPct,
+            updatedAt: payload.updatedAt,
+            highUsd: payload.history7d?.highUsd ?? null,
+            lowUsd: payload.history7d?.lowUsd ?? null,
+            points7d,
+          });
+          return;
+        }
+      } catch {
+        // Fall through to unavailable quote item.
+      }
+      tokenQuoteBySymbol.set(sym, {
+        symbol: sym,
+        name: sym,
+        logoUrl: resolveBenchmarkLogoFallback(sym),
+        source: null,
+        chainName: null,
+        priceUsd: null,
+        price24hAgoUsd: null,
+        change24hUsd: null,
+        change24hPct: null,
+        updatedAt: null,
+        highUsd: null,
+        lowUsd: null,
+        points7d: [],
+        unavailable: true,
+      });
+    }),
+  ]);
+
+  for (const block of tokenChartBlocks) {
+    const quote = tokenQuoteBySymbol.get(block.symbol.toUpperCase());
+    if (quote) {
+      tokenChartByBlockId.set(block.id, {
+        id: block.id,
+        type: 'token-chart',
+        ...(block.title ? { title: block.title } : {}),
+        span: block.span,
+        ...quote,
+      });
+    }
+  }
+
+  for (const block of benchmarkBlocks) {
+    const items: ResolvedMarketBenchmarkItem[] = block.symbols.map((sym) => {
+      const hit = tokenQuoteBySymbol.get(sym.toUpperCase());
+      if (hit) return hit;
+      return {
+        symbol: sym,
+        name: sym,
+        logoUrl: resolveBenchmarkLogoFallback(sym),
+        source: null,
+        chainName: null,
+        priceUsd: null,
+        price24hAgoUsd: null,
+        change24hUsd: null,
+        change24hPct: null,
+        updatedAt: null,
+        highUsd: null,
+        lowUsd: null,
+        points7d: [],
+        unavailable: true,
+      };
+    });
+    marketBenchmarkByBlockId.set(block.id, {
+      id: block.id,
+      type: 'market-benchmark',
+      ...(block.title ? { title: block.title } : {}),
+      span: block.span,
+      includeTrend: block.includeTrend,
+      items,
+    });
+  }
+
+  // 4. Build masthead payload (after market quotes so Mode A can expose primaryToken).
   const heroPortfolio =
     spec.hero.scope === 'primary' ? primaryPortfolio : combinedPortfolio;
   const heroSplit = splitLayers(heroPortfolio.chains);
-  const heroCurvePoints = spec.hero.showCurve
-    ? getScopedHistory(spec.hero.scope === 'primary' ? spec.wallets[0].id : 'all')
-    : [];
+  const heroCurvePoints =
+    spec.wallets.length > 0 && spec.hero.showCurve
+      ? getScopedHistory(spec.hero.scope === 'primary' ? spec.wallets[0].id : 'all')
+      : [];
 
   let compareMasthead: ResolvedMastheadCompare | null = null;
   if (spec.hero.mode === 'compare' && spec.wallets.length >= 2) {
@@ -862,12 +653,39 @@ export async function resolvePortfolioPageData(
     };
   }
 
+  let primaryToken: ResolvedTokenChartBlock | ResolvedMarketBenchmarkItem | null = null;
+  if (displayMode === 'market') {
+    if (tokenChartBlocks.length > 0) {
+      primaryToken = tokenChartByBlockId.get(tokenChartBlocks[0].id) ?? null;
+    } else if (benchmarkBlocks.length > 0) {
+      const firstBench = marketBenchmarkByBlockId.get(benchmarkBlocks[0].id);
+      if (firstBench && firstBench.items.length === 1) {
+        primaryToken = firstBench.items[0];
+      }
+    }
+  }
+
   const masthead: ResolvedPageMasthead = {
     title: spec.title,
     subtitle: spec.subtitle ?? null,
     mode: spec.hero.mode,
     scope: spec.hero.scope,
-    showCurve: spec.hero.showCurve,
+    showCurve: spec.wallets.length > 0 ? spec.hero.showCurve : false,
+    displayMode,
+    isLensOverridden: lens.isLensOverridden,
+    isAddressOverridden: lens.isAddressOverridden,
+    isTokenOverridden: lens.isTokenOverridden,
+    lensError: lens.lensError,
+    activeAddresses: lens.activeAddresses,
+    activeTokens: lens.activeTokens,
+    defaultWallets: baseSpec.wallets,
+    defaultTokens: extractSpecSymbols(baseSpec),
+    hasWalletBlocks: specHasWalletBlocks,
+    requiresComparePair: specRequiresCompare,
+    hasTokenBlocks: specHasTokenBlocks,
+    primaryToken,
+    marketSymbols: specSymbols,
+    scopedProtocols: specProtocols,
     generatedAt: heroPortfolio.generatedAt,
     totalUsd: heroPortfolio.total,
     debtUsd: heroPortfolio.debt,
@@ -876,28 +694,31 @@ export async function resolvePortfolioPageData(
     chainCount: heroPortfolio.chains.length,
     failedChains: heroPortfolio.failedChains.map((f) => f.name),
     wallets: spec.wallets.map((w) => summariesById.get(w.id)!),
-    story: spec.hero.mode === 'story' ? storyData(heroPortfolio) : null,
+    story: spec.wallets.length > 0 && spec.hero.mode === 'story' ? storyData(heroPortfolio) : null,
     compare: compareMasthead,
     curvePoints: heroCurvePoints,
     heroLayers: heroSplit.layers,
     heroOthers: heroSplit.others,
   };
 
-  // 4. Resolve each block payload.
-  const blocks = spec.blocks.map((block) =>
-    resolveBlock(
-      block,
-      getScopedPortfolio,
-      getScopedHistory,
-      walletsById,
-      portfoliosById,
-      summariesById,
-    ),
-  );
+  // 5. Resolve each block payload in spec order.
+  const blockCtx = {
+    spec,
+    now,
+    getScopedPortfolio,
+    getScopedHistory,
+    walletsById,
+    portfoliosById,
+    summariesById,
+    activityFeedByBlockId,
+    marketBenchmarkByBlockId,
+    tokenChartByBlockId,
+  };
+  const blocks = spec.blocks.map((block) => resolveBlock(block, blockCtx));
 
   return {
     masthead,
     blocks,
-    resolvedAt: options.now ?? Date.now(),
+    resolvedAt: now,
   };
 }

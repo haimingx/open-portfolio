@@ -1,7 +1,6 @@
 import { shortAddress } from '@/lib/format';
 import {
   PageSpecV1Schema,
-  type PagePalette,
   type PageSpecV1,
   type PageTheme,
   type PageWallet,
@@ -15,50 +14,6 @@ export const PAGE_TEMPLATE_IDS = [
 ] as const;
 
 export type PageTemplateId = (typeof PAGE_TEMPLATE_IDS)[number];
-
-export interface PageTemplateMeta {
-  id: PageTemplateId;
-  name: string;
-  description: string;
-  minWallets: number;
-  maxWallets: number;
-  defaultPalette: PagePalette;
-}
-
-export const PAGE_TEMPLATES: readonly PageTemplateMeta[] = [
-  {
-    id: 'executive-overview',
-    name: 'Executive Overview',
-    description: 'Single-wallet net worth brief with KPI strip, chain strata, top holdings, and editorial notes.',
-    minWallets: 1,
-    maxWallets: 3,
-    defaultPalette: 'vivid',
-  },
-  {
-    id: 'defi-risk-audit',
-    name: 'DeFi Risk Audit',
-    description: 'Focused risk review highlighting debt, health factors, concentration, and active positions.',
-    minWallets: 1,
-    maxWallets: 3,
-    defaultPalette: 'fade',
-  },
-  {
-    id: 'multi-wallet-treasury',
-    name: 'Multi-Wallet Treasury',
-    description: 'Combined view across 1 to 3 wallets with stablecoin share, chain strata, 7-day trend, and token ledger.',
-    minWallets: 1,
-    maxWallets: 3,
-    defaultPalette: 'fade',
-  },
-  {
-    id: 'head-to-head-brief',
-    name: 'Head-to-Head Brief',
-    description: 'Side-by-side comparison of two wallets covering value, age, chain footprint, and shared assets.',
-    minWallets: 2,
-    maxWallets: 3,
-    defaultPalette: 'soft',
-  },
-];
 
 export interface TemplateBuildInput {
   templateId: PageTemplateId;
@@ -81,17 +36,13 @@ function clipTitle(raw: string): string {
 
 export function buildPageFromTemplate(input: TemplateBuildInput): PageSpecV1 {
   const wallets = input.wallets.map((w) => ({ ...w }));
-  if (wallets.length === 0) {
-    throw new Error('At least one wallet is required to build a page from a template.');
-  }
-
-  const primaryLabel = walletDisplay(wallets[0]);
+  const primaryLabel = wallets.length > 0 ? walletDisplay(wallets[0]) : null;
 
   switch (input.templateId) {
     case 'executive-overview': {
       const defaultTitle =
-        wallets.length === 1
-          ? `${primaryLabel} Portfolio Brief`
+        wallets.length <= 1
+          ? 'Portfolio Brief'
           : `${primaryLabel} + ${wallets.length - 1} Portfolio Brief`;
       const defaultSubtitle =
         'Live on-chain net worth, chain distribution, and core asset exposure.';
@@ -149,7 +100,8 @@ export function buildPageFromTemplate(input: TemplateBuildInput): PageSpecV1 {
     }
 
     case 'defi-risk-audit': {
-      const defaultTitle = `${primaryLabel} DeFi Risk Audit`;
+      const defaultTitle =
+        wallets.length <= 1 ? 'DeFi Risk Audit' : `${primaryLabel} DeFi Risk Audit`;
       const defaultSubtitle =
         'Debt exposure, health factor cushions, and single-asset concentration.';
       const defaultNarrative =
@@ -207,8 +159,8 @@ export function buildPageFromTemplate(input: TemplateBuildInput): PageSpecV1 {
 
     case 'multi-wallet-treasury': {
       const defaultTitle =
-        wallets.length === 1
-          ? `${primaryLabel} Treasury Sheet`
+        wallets.length <= 1
+          ? 'Treasury Sheet'
           : `Combined Treasury (${wallets.length} Wallets)`;
       const defaultSubtitle =
         'Unified multi-wallet treasury liquidity, chain footprint, and 7-day valuation trajectory.';
@@ -240,7 +192,7 @@ export function buildPageFromTemplate(input: TemplateBuildInput): PageSpecV1 {
           {
             id: 'treasury-kpis',
             type: 'kpi-strip',
-            title: 'Treasury Snapshot',
+            title: 'Treasury Metrics',
             walletId: 'all',
             metrics: ['total_net_worth', 'stablecoin_share', 'total_debt', 'chain_count'],
           },
@@ -272,13 +224,17 @@ export function buildPageFromTemplate(input: TemplateBuildInput): PageSpecV1 {
     }
 
     case 'head-to-head-brief': {
-      if (wallets.length < 2) {
-        throw new Error('The head-to-head-brief template requires at least 2 wallets.');
+      if (wallets.length === 1) {
+        throw new Error('The head-to-head-brief template requires 0 wallets (template) or at least 2 wallets.');
       }
-      const [first, second] = wallets;
-      const firstLabel = walletDisplay(first);
-      const secondLabel = walletDisplay(second);
-      const defaultTitle = `${firstLabel} vs ${secondLabel}`;
+      const isTemplate = wallets.length === 0;
+      const firstId = isTemplate ? 'w1' : wallets[0].id;
+      const secondId = isTemplate ? 'w2' : wallets[1].id;
+      const firstLabel = isTemplate ? 'Wallet A' : walletDisplay(wallets[0]);
+      const secondLabel = isTemplate ? 'Wallet B' : walletDisplay(wallets[1]);
+      const defaultTitle = isTemplate
+        ? 'Head-to-Head Wallet Brief'
+        : `${firstLabel} vs ${secondLabel}`;
       const defaultSubtitle =
         'Side-by-side comparison of net worth, on-chain tenure, chain distribution, and shared assets.';
       const defaultNarrative =
@@ -303,21 +259,21 @@ export function buildPageFromTemplate(input: TemplateBuildInput): PageSpecV1 {
             id: 'compare',
             type: 'wallet-compare',
             title: 'Head-to-Head Breakdown',
-            firstWalletId: first.id,
-            secondWalletId: second.id,
+            firstWalletId: firstId,
+            secondWalletId: secondId,
           },
           {
             id: 'chains-a',
             type: 'chain-strata',
             title: `${firstLabel.slice(0, 48)} Chains`,
-            walletId: first.id,
+            walletId: firstId,
             variant: 'bar',
           },
           {
             id: 'chains-b',
             type: 'chain-strata',
             title: `${secondLabel.slice(0, 48)} Chains`,
-            walletId: second.id,
+            walletId: secondId,
             variant: 'bar',
           },
           {

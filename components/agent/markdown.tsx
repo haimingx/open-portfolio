@@ -4,6 +4,7 @@ import { memo } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkCjkFriendly from 'remark-cjk-friendly';
 import remarkGfm from 'remark-gfm';
+import { stripModelControlMarkup } from './chat-state';
 
 const TEX_SYMBOL_MAP: Record<string, string> = {
   // Arrows
@@ -217,7 +218,8 @@ function normalizeNonFencedSegment(segment: string): string {
  * and inline code spans while leaving USD prices and literal code untouched.
  */
 export function preprocessMarkdown(content: string): string {
-  const normalized = content.replace(/\r\n?/g, '\n');
+  const sanitized = stripModelControlMarkup(content);
+  const normalized = sanitized.replace(/\r\n?/g, '\n');
   const lines = normalized.split('\n');
   const outSegments: string[] = [];
   let proseLines: string[] = [];
@@ -316,10 +318,16 @@ const MARKDOWN_COMPONENTS: Components = {
   ),
 };
 
-export const SafeMarkdown = memo(function SafeMarkdown({ content }: { content: string }) {
+export const SafeMarkdown = memo(function SafeMarkdown({
+  content,
+  isStreaming = false,
+}: {
+  content: string;
+  isStreaming?: boolean;
+}) {
   const prepared = preprocessMarkdown(content);
   return (
-    <div className="agent-md">
+    <div className="agent-md" data-streaming={isStreaming ? 'true' : undefined}>
       <Markdown
         remarkPlugins={REMARK_PLUGINS}
         components={MARKDOWN_COMPONENTS}

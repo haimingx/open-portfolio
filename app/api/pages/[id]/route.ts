@@ -1,12 +1,7 @@
 import { resolveAnonymousPageActor } from '@/lib/agent-identity';
+import { checkSessionRateLimit, extractClientIp } from '@/lib/agent-rate-limit';
 import {
-  assertSameOrigin,
-  checkPageMutationRateLimit,
-  checkSessionRateLimit,
-  extractClientIp,
-} from '@/lib/agent-rate-limit';
-import { ChaintableError } from '@/lib/chaintable';
-import {
+  guardOwnedPageMutation,
   jsonNoStore,
   pageNotFoundResponse,
   pageRateLimitedResponse,
@@ -15,10 +10,9 @@ import {
   readPageJsonBody,
   resolveRawPatchOps,
   resolveRawSpec,
-  serializePortfolioPage,
+  respondWithOptionalPreview,
 } from '@/lib/portfolio-pages/api-helpers';
 import { invalidatePortfolioPageCache } from '@/lib/portfolio-pages/public-loader';
-import { resolvePortfolioPageData } from '@/lib/portfolio-pages/resolve';
 import { applyPagePatchOps, type PageSpecV1 } from '@/lib/portfolio-pages/spec';
 import { getPortfolioPageStore } from '@/lib/portfolio-pages/store';
 
@@ -26,8 +20,8 @@ interface PageRouteContext {
   params: Promise<{ id: string }>;
 }
 
-function wantsPreview(request: Request): boolean {
-  const param = new URL(request.url).searchParams.get('includePreview');
+function flagParam(request: Request, name: string): boolean {
+  const param = new URL(request.url).searchParams.get(name);
   return param === '1' || param === 'true';
 }
 
@@ -46,52 +40,30 @@ export async function GET(request: Request, context: PageRouteContext): Promise<
   const store = getPortfolioPageStore();
   let page;
   try {
-    page = await store.getPageByIdForOwner(id, actor.anonId);
+    page = await store.getPageByIdForOwner(id, actor.anonId, {
+      includeDeleted: flagParam(request, 'includeDeleted'),
+    });
   } catch (error) {
     console.error('open-portfolio: loading custom page failed', error);
     return pageStorageUnavailableResponse();
   }
   if (!page) return pageNotFoundResponse();
 
-  if (!wantsPreview(request)) {
-    return jsonNoStore({ page: serializePortfolioPage(page) }, 200);
-  }
-
-  try {
-    const previewData = await resolvePortfolioPageData(page.spec);
-    return jsonNoStore({ page: serializePortfolioPage(page), previewData }, 200);
-  } catch (error) {
-    if (error instanceof ChaintableError && error.status === 429) {
-      return jsonNoStore({ error: 'Upstream data rate limited. Try again shortly.' }, 429);
-    }
-    console.error('open-portfolio: resolving custom page preview failed', error);
-    return jsonNoStore({ error: 'Unable to load live portfolio preview data.' }, 502);
-  }
+  return respondWithOptionalPreview(
+    page,
+    flagParam(request, 'includePreview'),
+    'resolving custom page preview',
+  );
 }
 
 export async function PATCH(request: Request, context: PageRouteContext): Promise<Response> {
-  if (!assertSameOrigin(request)) {
-    return jsonNoStore({ error: 'Forbidden cross-origin request' }, 403);
-  }
+  const { id: rawId } = await context.params;
+  const guarded = await guardOwnedPageMutation(request, rawId);
+  if (!guarded.ok) return guarded.response;
+  const { id, anonId } = guarded.ctx;
 
   const bodyResult = await readPageJsonBody(request);
-  if (!bodyResult.ok) {
-    return bodyResult.response;
-  }
-
-  const { id } = await context.params;
-  if (!id?.trim()) return pageNotFoundResponse();
-
-  const actor = resolveAnonymousPageActor(request, { issueAnonIfMissing: false });
-  if (!actor.anonId) return pageNotFoundResponse();
-
-  const rateLimit = await checkPageMutationRateLimit({
-    ip: extractClientIp(request),
-    actorKey: `a:${actor.anonId}`,
-  });
-  if (!rateLimit.allowed) {
-    return pageRateLimitedResponse(rateLimit.retryAfterSec);
-  }
+  if (!bodyResult.ok) return bodyResult.response;
 
   const parsed = PatchPageRequestSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
@@ -107,7 +79,7 @@ export async function PATCH(request: Request, context: PageRouteContext): Promis
   const store = getPortfolioPageStore();
   let existing;
   try {
-    existing = await store.getPageByIdForOwner(id, actor.anonId);
+    existing = await store.getPageByIdForOwner(id, anonId);
   } catch (error) {
     console.error('open-portfolio: loading custom page for patch failed', error);
     return pageStorageUnavailableResponse();
@@ -141,7 +113,7 @@ export async function PATCH(request: Request, context: PageRouteContext): Promis
 
   let updated;
   try {
-    updated = await store.updatePageSpec(id, actor.anonId, nextSpec);
+    updated = await store.updatePageSpec(id, anonId, nextSpec);
   } catch (error) {
     console.error('open-portfolio: updating custom page failed', error);
     return pageStorageUnavailableResponse();
@@ -152,45 +124,23 @@ export async function PATCH(request: Request, context: PageRouteContext): Promis
     invalidatePortfolioPageCache(updated.slug);
   }
 
-  if (!wantsPreview(request)) {
-    return jsonNoStore({ page: serializePortfolioPage(updated) }, 200);
-  }
-
-  try {
-    const previewData = await resolvePortfolioPageData(updated.spec);
-    return jsonNoStore({ page: serializePortfolioPage(updated), previewData }, 200);
-  } catch (error) {
-    if (error instanceof ChaintableError && error.status === 429) {
-      return jsonNoStore({ error: 'Upstream data rate limited. Try again shortly.' }, 429);
-    }
-    console.error('open-portfolio: resolving updated page preview failed', error);
-    return jsonNoStore({ error: 'Unable to load live portfolio preview data.' }, 502);
-  }
+  return respondWithOptionalPreview(
+    updated,
+    flagParam(request, 'includePreview'),
+    'resolving updated page preview',
+  );
 }
 
 export async function DELETE(request: Request, context: PageRouteContext): Promise<Response> {
-  if (!assertSameOrigin(request)) {
-    return jsonNoStore({ error: 'Forbidden cross-origin request' }, 403);
-  }
-
-  const { id } = await context.params;
-  if (!id?.trim()) return pageNotFoundResponse();
-
-  const actor = resolveAnonymousPageActor(request, { issueAnonIfMissing: false });
-  if (!actor.anonId) return pageNotFoundResponse();
-
-  const rateLimit = await checkPageMutationRateLimit({
-    ip: extractClientIp(request),
-    actorKey: `a:${actor.anonId}`,
-  });
-  if (!rateLimit.allowed) {
-    return pageRateLimitedResponse(rateLimit.retryAfterSec);
-  }
+  const { id: rawId } = await context.params;
+  const guarded = await guardOwnedPageMutation(request, rawId);
+  if (!guarded.ok) return guarded.response;
+  const { id, anonId } = guarded.ctx;
 
   const store = getPortfolioPageStore();
   let result;
   try {
-    result = await store.deletePage(id, actor.anonId);
+    result = await store.deletePage(id, anonId);
   } catch (error) {
     console.error('open-portfolio: deleting custom page failed', error);
     return pageStorageUnavailableResponse();

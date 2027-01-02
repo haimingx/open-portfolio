@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_TOTAL_NARRATIVE_CHARS } from './constants';
 import {
   applyPagePatchOps,
   FORBIDDEN_HTML_RE,
-  MAX_TOTAL_NARRATIVE_CHARS,
   PageSpecV1Schema,
   type PageSpecV1,
 } from './spec';
@@ -279,5 +279,197 @@ describe('applyPagePatchOps', () => {
 
     const missingWallet = applyPagePatchOps(base, [{ op: 'remove_wallet', walletId: 'nope' }]);
     expect(missingWallet.ok).toBe(false);
+  });
+});
+
+describe('PageSpecV1Schema v8 composable blocks, scoped KPIs, and layout spans', () => {
+  it('parses all 11 block types, scoped KPI metrics, holdings filters/sort, and half-span pairing', () => {
+    const parsed = PageSpecV1Schema.parse({
+      schemaVersion: 1,
+      title: 'Composable Desk Brief',
+      wallets: [
+        { id: 'w1', address: ADDR_A, ensName: 'alice.eth' },
+        { id: 'w2', address: ADDR_B, label: 'Vault' },
+      ],
+      blocks: [
+        { id: 'b1', type: 'chain-strata', walletId: 'all', variant: 'layers' },
+        {
+          id: 'b2',
+          type: 'kpi-strip',
+          walletId: 'all',
+          span: 'full',
+          metrics: [
+            'total_net_worth',
+            { metric: 'filtered_value', label: 'Aave Exposure', protocols: ['Aave'] },
+            { metric: 'filtered_share', label: 'Stable Share', category: 'stablecoin', walletId: 'w1' },
+            { metric: 'lowest_health_factor', chain: 'ETH' },
+          ],
+        },
+        {
+          id: 'b3',
+          type: 'allocation-breakdown',
+          walletId: 'all',
+          groupBy: 'category',
+          display: 'bars',
+          topN: 5,
+          span: 'half',
+        },
+        {
+          id: 'b4',
+          type: 'watchlist-rules',
+          span: 'half',
+          rules: [
+            {
+              id: 'hf_guard',
+              label: 'Aave health factor',
+              metric: 'lowest_health_factor',
+              protocols: ['Aave'],
+              op: '>=',
+              target: 1.5,
+              severity: 'critical',
+            },
+            {
+              id: 'stable_floor',
+              label: 'Stablecoin reserve',
+              metric: 'stablecoin_share',
+              walletId: 'w1',
+              op: '>=',
+              target: 20,
+              severity: 'warn',
+            },
+          ],
+        },
+        {
+          id: 'b5',
+          type: 'activity-feed',
+          walletId: 'w1',
+          chain: 'ETH',
+          direction: 'in',
+          minUsd: 500,
+          limit: 6,
+          span: 'half',
+        },
+        {
+          id: 'b6',
+          type: 'market-benchmark',
+          symbols: ['$eth', 'btc', 'ETH', 'aave'],
+          includeTrend: true,
+          span: 'half',
+        },
+        {
+          id: 'b7',
+          type: 'holdings-table',
+          walletId: 'all',
+          protocols: ['Aave'],
+          category: 'defi',
+          excludeSymbols: ['usdt', 'DAI'],
+          sortBy: 'name',
+          limit: 12,
+        },
+        { id: 'b8', type: 'trend-chart', walletId: 'all', span: 'half' },
+        { id: 'b9', type: 'narrative', tone: 'editorial', markdown: 'Live monitoring posture.', span: 'half' },
+        { id: 'b10', type: 'defi-risk', walletId: 'w1' },
+      ],
+    });
+
+    expect(parsed.blocks).toHaveLength(10);
+    const bench = parsed.blocks.find((b) => b.type === 'market-benchmark');
+    expect(bench && bench.type === 'market-benchmark' ? bench.symbols : []).toEqual(['ETH', 'BTC', 'AAVE']);
+    const holdings = parsed.blocks.find((b) => b.type === 'holdings-table');
+    expect(holdings && holdings.type === 'holdings-table' ? holdings.excludeSymbols : []).toEqual(['USDT', 'DAI']);
+    expect(holdings && holdings.type === 'holdings-table' ? holdings.sortBy : '').toBe('name');
+  });
+
+  it('enforces caps (<=10 blocks, <=1 activity-feed, <=1 market-benchmark) and nested reference guards', () => {
+    const base = makeBaseSpec();
+
+    // > 10 blocks rejected
+    expect(
+      PageSpecV1Schema.safeParse({
+        ...base,
+        blocks: Array.from({ length: 11 }, (_, i) => ({
+          id: `b${i + 1}`,
+          type: 'holdings-table',
+          walletId: 'all',
+        })),
+      }).success,
+    ).toBe(false);
+
+    // > 1 activity-feed rejected
+    expect(
+      PageSpecV1Schema.safeParse({
+        ...base,
+        blocks: [
+          { id: 'a1', type: 'activity-feed', walletId: 'main' },
+          { id: 'a2', type: 'activity-feed', walletId: 'vault' },
+        ],
+      }).success,
+    ).toBe(false);
+
+    // > 1 market-benchmark rejected
+    expect(
+      PageSpecV1Schema.safeParse({
+        ...base,
+        blocks: [
+          { id: 'm1', type: 'market-benchmark', symbols: ['ETH'] },
+          { id: 'm2', type: 'market-benchmark', symbols: ['BTC'] },
+        ],
+      }).success,
+    ).toBe(false);
+
+    // Unknown walletId inside scoped KPI metric rejected
+    expect(
+      PageSpecV1Schema.safeParse({
+        ...base,
+        blocks: [
+          {
+            id: 'k1',
+            type: 'kpi-strip',
+            walletId: 'all',
+            metrics: ['total_net_worth', { metric: 'filtered_value', walletId: 'ghost' }],
+          },
+        ],
+      }).success,
+    ).toBe(false);
+
+    // Duplicate rule id or unknown walletId inside watchlist-rules rejected
+    expect(
+      PageSpecV1Schema.safeParse({
+        ...base,
+        blocks: [
+          {
+            id: 'r1',
+            type: 'watchlist-rules',
+            rules: [
+              { id: 'dup', label: 'A', metric: 'total_debt', op: '<=', target: 1000 },
+              { id: 'dup', label: 'B', metric: 'stablecoin_share', op: '>=', target: 10 },
+            ],
+          },
+        ],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      PageSpecV1Schema.safeParse({
+        ...base,
+        blocks: [
+          {
+            id: 'r2',
+            type: 'watchlist-rules',
+            rules: [
+              { id: 'bad', label: 'Ghost', metric: 'total_debt', walletId: 'ghost', op: '<=', target: 1000 },
+            ],
+          },
+        ],
+      }).success,
+    ).toBe(false);
+
+    // > 4 benchmark symbols rejected
+    expect(
+      PageSpecV1Schema.safeParse({
+        ...base,
+        blocks: [{ id: 'm', type: 'market-benchmark', symbols: ['ETH', 'BTC', 'SOL', 'AAVE', 'LINK'] }],
+      }).success,
+    ).toBe(false);
   });
 });
