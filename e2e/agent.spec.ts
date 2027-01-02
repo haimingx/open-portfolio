@@ -728,21 +728,25 @@ test.describe('Built-in Page Agent', () => {
     await textarea.fill('What is the ETH price?');
     await textarea.press('Enter');
 
-    // TokenPriceCard renders cleanly with price, 24h delta (no pill), Live header (no raw UTC), wallet holding, and accurate chain subtitle
+    // TokenPriceCard renders cleanly with price, 24h delta (no pill), clean header (no "Live"/"Market" filler), wallet holding, and real token name
     const priceCard = drawer.locator('[data-card-type="token-price"]');
     await expect(priceCard).toBeVisible();
-    await expect(priceCard).toContainText('· Ethereum');
+    await expect(priceCard.locator('svg[data-token-mark="ethereum"]')).toBeVisible();
+    await expect(priceCard.locator('.agent-card-monogram')).toHaveCount(0);
+    await expect(priceCard).toContainText('· Ether');
     await expect(priceCard).not.toContainText('On-chain');
-    await expect(priceCard.locator('.agent-card-head-meta')).toHaveText('Live');
+    await expect(priceCard).not.toContainText('· Market');
+    await expect(priceCard.locator('.agent-card-head-meta')).toHaveCount(0);
     await expect(priceCard.locator('.agent-card-hero')).toContainText('$1,628.98');
-    await expect(priceCard.locator('.agent-card-hero')).not.toContainText('%');
+    await expect(priceCard.getByTestId('price-hero-delta')).toContainText('+$58.43 (+3.72%)');
+    await expect(priceCard.getByTestId('price-hero-delta')).toHaveAttribute('data-trend', 'up');
     await expect(priceCard.locator('.agent-card-summary')).toContainText('+$58.43');
     await expect(priceCard.locator('.agent-card-summary')).toContainText('(+3.72%)');
     await expect(priceCard).toContainText('12.5 ETH');
     await expect(priceCard.locator('.agent-card-pill')).toHaveCount(0);
 
-    // Quiet non-redundant tool disclosure — expand vertical rail and verify durationMs + zero raw tool names or SDK states
-    const trace = drawer.getByTestId('agent-tools-details');
+    // Quiet non-redundant single Activity Trace — expand vertical rail and verify durationMs + zero raw tool names or SDK states
+    const trace = drawer.getByTestId('agent-activity-trace');
     await expect(trace).toBeVisible();
     await expect(trace.locator('summary')).toContainText('Checked ETH price');
     await trace.locator('summary').click();
@@ -862,35 +866,28 @@ test.describe('Built-in Page Agent', () => {
     await textarea.fill('Check DeFi risk and Arbitrum transfers');
     await textarea.press('Enter');
 
-    // Immediate submitted shimmer + breathing SparklesIcon before SSE responds (zero dead-air blank freeze!)
-    await expect(drawer.getByTestId('agent-thinking-indicator')).toBeVisible();
-    await expect(drawer.getByTestId('agent-thinking-indicator')).toContainText('Thinking…');
+    // Immediate Stage A pulsing dot + breathing SparklesIcon before SSE responds (zero dead-air blank freeze!)
+    await expect(drawer.getByTestId('agent-stream-dot')).toBeVisible();
+    await expect(drawer.getByTestId('agent-stream-dot')).toHaveAttribute('aria-label', 'Generating response');
     await expect(drawer.locator('.agent-header svg[data-assistant-icon="sparkles"]')).toHaveClass(/is-streaming/);
 
     releaseChatResponse();
 
-    // Chronological blocks: collapsed Thought -> Commentary -> Tool disclosure (with warning badge) -> Final answer
-    const reasoning = drawer.getByTestId('agent-reasoning');
-    await expect(reasoning).toBeVisible();
-    await expect(reasoning).not.toHaveAttribute('open', '');
-    await expect(reasoning.locator('summary')).toHaveText('Thought');
+    // Single unified Activity Trace collapsed by default with honest unrecovered warning badge -> expands full chronological Thought + Commentary + Tool steps
+    const trace = drawer.getByTestId('agent-activity-trace');
+    await expect(trace).toHaveCount(1);
+    await expect(trace).toBeVisible();
+    await expect(trace).not.toHaveAttribute('open', '');
     await expect(drawer.locator('.agent-header svg[data-assistant-icon="sparkles"]')).not.toHaveClass(/is-streaming/);
-    await reasoning.locator('summary').click();
-    await expect(reasoning).toHaveAttribute('open', '');
-    await expect(reasoning).toContainText('Checking DeFi risk and Arbitrum transfer history first.');
+    await expect(trace.locator('summary')).toContainText('Checked DeFi & concentration risks · Checked Arbitrum transfers');
+    await expect(trace.getByTestId('agent-tools-warning')).toContainText('1 warning');
 
-    const commentary = drawer.getByTestId('agent-commentary');
-    await expect(commentary).toBeVisible();
-    await expect(commentary).toContainText('Checking DeFi risks and recent Arbitrum transfers now.');
-
-    const details = drawer.getByTestId('agent-tools-details');
-    await expect(details).toBeVisible();
-    await expect(details.locator('summary')).toContainText('Checked 2 sources');
-    await expect(details.getByTestId('agent-tools-warning')).toContainText('1 warning');
-
-    // Expand vertical rail: honest Error pill + durationMs + error note (NO false checkmark on errored step)
-    await details.locator('summary').click();
-    const rail = details.getByTestId('agent-step-rail');
+    // Expand unified chronological rail: Thought + Commentary + Tool steps with honest Error pill & durationMs
+    await trace.locator('summary').click();
+    await expect(trace).toHaveAttribute('open', '');
+    const rail = trace.getByTestId('agent-step-rail');
+    await expect(rail.getByTestId('agent-trace-thought')).toContainText('Checking DeFi risk and Arbitrum transfer history first.');
+    await expect(rail.getByTestId('agent-commentary')).toContainText('Checking DeFi risks and recent Arbitrum transfers now.');
     await expect(rail).toContainText('340 ms');
     await expect(rail).toContainText('920 ms');
     await expect(rail).toContainText('Error');
@@ -1484,7 +1481,7 @@ test.describe('Built-in Page Agent', () => {
     await expect(wsCard).not.toContainText('Malicious Link');
 
     // Human-readable step rail with durationMs and zero raw web_search snake_case leaked
-    const details = drawer.getByTestId('agent-tools-details');
+    const details = drawer.getByTestId('agent-activity-trace');
     await expect(details).toBeVisible();
     await details.locator('summary').click();
     const rail = details.getByTestId('agent-step-rail');
@@ -1550,16 +1547,16 @@ test.describe('Built-in Page Agent', () => {
     await textarea.fill('Summarize portfolio');
     await textarea.press('Enter');
 
-    // Empty <thought> </thought> + whitespace-only reasoning: clean text, zero <thought>, zero Thinking accordion
+    // Empty <thought> </thought> + whitespace-only reasoning: clean text, zero <thought>, zero Activity Trace
     await expect(drawer.locator('.agent-md')).toContainText('The portfolio shows $10,600 across 2 chains.');
     await expect(drawer).not.toContainText('<thought>');
-    await expect(drawer.getByTestId('agent-reasoning')).toHaveCount(0);
+    await expect(drawer.getByTestId('agent-activity-trace')).toHaveCount(0);
 
-    // Load legacy stored session with <thought>Checking positions</thought>: promoted into collapsible Thinking block
+    // Load legacy stored session with <thought>Checking positions</thought>: promoted into collapsible Activity Trace
     await drawer.getByRole('button', { name: 'History' }).click();
     await drawer.locator('button.agent-history-select', { hasText: 'Legacy Thought Session' }).click();
 
-    const reasoning = drawer.getByTestId('agent-reasoning');
+    const reasoning = drawer.getByTestId('agent-activity-trace');
     await expect(reasoning).toHaveCount(1);
     await expect(reasoning).not.toHaveAttribute('open', '');
     await expect(reasoning.locator('summary')).toHaveText('Thought');
@@ -1915,9 +1912,9 @@ test.describe('Built-in Page Agent', () => {
     await expect(unpricedCard).not.toContainText('$0');
     await expect(unpricedCard).toContainText('BNB Chain');
 
-    // TokenPriceCard: renders <sub class="zeros">6</sub> for $0.0000004521 with full tooltip, Live header (no raw UTC), and zero e- notation
+    // TokenPriceCard: renders <sub class="zeros">6</sub> for $0.0000004521 with full tooltip, clean header (zero "Live" / raw UTC filler), and zero e- notation
     const microPriceCard = drawer.locator('[data-card-type="token-price"]');
-    await expect(microPriceCard.locator('.agent-card-head-meta')).toHaveText('Live');
+    await expect(microPriceCard.locator('.agent-card-head-meta')).toHaveCount(0);
     await expect(microPriceCard.locator('.agent-card-hero-val')).toHaveCSS('font-weight', '500');
     await expect(microPriceCard.locator('.agent-card-hero-val sub.zeros')).toHaveText('6');
     await expect(microPriceCard.locator('.agent-card-hero-val [title="$0.0000004521"]')).toHaveCount(1);
@@ -2164,22 +2161,35 @@ test.describe('Built-in Page Agent', () => {
     await expect(holdingsCard).toBeVisible();
     await expect(sourcesCard).toBeVisible();
 
-    // Clean headers (7D · Live / 7D, zero raw UTC or daily close clutter)
-    await expect(priceCard.locator('.agent-card-head-meta')).toHaveText('7D · Live');
-    await expect(trendCard.locator('.agent-card-head-meta')).toHaveText('7D');
+    // Clean deduplicated headers: TokenPriceCard shows crisp "7D" (no "· Live" / "· Market"); TrendCard with "7-Day Value Trend" suppresses redundant "7D"
+    await expect(priceCard.locator('.agent-card-head-meta')).toHaveText('7D');
+    await expect(priceCard).not.toContainText('· Live');
+    await expect(priceCard).not.toContainText('· Market');
+    await expect(trendCard.locator('.agent-card-head-meta')).toHaveCount(0);
     await expect(priceCard).not.toContainText('daily close');
     await expect(trendCard).not.toContainText('7D · 4h');
     await expect(drawer.locator('.agent-card .agent-card-pill')).toHaveCount(0);
 
-    const assertSparklineGeometry = async (card: ReturnType<typeof drawer.locator>) => {
+    const assertSparklineGeometry = async (
+      card: ReturnType<typeof drawer.locator>,
+      expectedTrend: 'up' | 'down' | 'flat',
+    ) => {
       await expect(card).toHaveCSS('border-radius', '0px');
+      const sparkBox = card.locator('.agent-spark-box');
+      await expect(sparkBox).toHaveAttribute('data-trend', expectedTrend);
       const svg = card.locator('svg.agent-spark-svg');
       await expect(svg).toBeVisible();
       await expect(svg).toHaveAttribute('preserveAspectRatio', 'none');
-      // Pure monochrome ink curve: zero neon linearGradient, flat area fill, 3 dashed gridlines
-      await expect(svg.locator('linearGradient')).toHaveCount(0);
-      await expect(svg.locator('line')).toHaveCount(3);
-      await expect(svg.locator('path.agent-spark-line')).toHaveAttribute('stroke', 'var(--ink)');
+      // Semantic directional curve: unique per-instance linearGradient, 3 dashed gridlines + 1 opening reference line, dot-free at rest
+      await expect(svg.locator('linearGradient')).toHaveCount(1);
+      await expect(svg.locator('line.agent-spark-grid')).toHaveCount(3);
+      await expect(svg.locator('line.agent-spark-open-ref')).toHaveCount(1);
+      await expect(svg.locator('path.agent-spark-line')).toHaveAttribute(
+        'stroke',
+        'var(--spark-stroke, var(--ink))',
+      );
+      await expect(card.locator('.agent-spark-end-dot')).toHaveCount(0);
+      await expect(card.locator('.agent-spark-dot')).toHaveCount(0);
 
       // Dedicated right Y-axis with 3 numeric ticks sitting strictly to the right of SVG plot (zero overlap, no H/L prefix)
       const yAxis = card.locator('.agent-spark-yaxis');
@@ -2197,15 +2207,22 @@ test.describe('Built-in Page Agent', () => {
       expect(await wideX.locator('span').count()).toBeGreaterThanOrEqual(3);
     };
 
-    // Light mode geometry
-    await assertSparklineGeometry(priceCard);
-    await assertSparklineGeometry(trendCard);
+    // Light mode geometry + unique gradient IDs across multiple charts on the same page
+    await assertSparklineGeometry(priceCard, 'up');
+    await assertSparklineGeometry(trendCard, 'up');
+    const priceGradId = await priceCard.locator('svg linearGradient').getAttribute('id');
+    const trendGradId = await trendCard.locator('svg linearGradient').getAttribute('id');
+    expect(priceGradId).toBeTruthy();
+    expect(trendGradId).toBeTruthy();
+    expect(priceGradId).not.toBe(trendGradId);
 
-    // Scheme A delta consolidation: pure hero band (no floating % above Y-axis) + combined delta in footer change cell
-    await expect(priceCard.locator('.agent-card-hero')).not.toContainText('%');
-    await expect(trendCard.locator('.agent-card-hero')).not.toContainText('%');
-    await expect(priceCard.locator('.agent-card-summary')).toContainText('24h change');
-    await expect(priceCard.locator('.agent-card-summary .agent-stat-pct')).toContainText('(+2.47%)');
+    // Inline semantic hero delta + clean non-redundant footer stats
+    await expect(priceCard.getByTestId('price-hero-delta')).toContainText('+$2,320.50 (+2.47%)');
+    await expect(priceCard.getByTestId('price-hero-delta')).toHaveAttribute('data-trend', 'up');
+    await expect(trendCard.getByTestId('trend-hero-delta')).toContainText('+$600 (+6.00%)');
+    await expect(trendCard.getByTestId('trend-hero-delta')).toHaveAttribute('data-trend', 'up');
+    await expect(priceCard.locator('.agent-card-summary')).toContainText('24h open');
+    await expect(priceCard.locator('.agent-card-summary')).toContainText('7d change');
     await expect(trendCard.locator('.agent-card-summary')).toContainText('7d change');
     await expect(trendCard.locator('.agent-card-summary')).toContainText('+$600');
     await expect(trendCard.locator('.agent-card-summary .agent-stat-pct')).toContainText('(+6.00%)');
@@ -2265,8 +2282,8 @@ test.describe('Built-in Page Agent', () => {
     // Dark mode geometry + zero overflow
     await page.getByTestId('theme-toggle').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await assertSparklineGeometry(priceCard);
-    await assertSparklineGeometry(trendCard);
+    await assertSparklineGeometry(priceCard, 'up');
+    await assertSparklineGeometry(trendCard, 'up');
     expect(await priceCard.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     expect(await trendCard.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   });
@@ -2533,7 +2550,7 @@ test.describe('Built-in Page Agent', () => {
     await textarea.fill('Summarize Ethereum holdings');
     await textarea.press('Enter');
 
-    await expect(drawer.getByTestId('agent-thinking-indicator')).toBeVisible();
+    await expect(drawer.getByTestId('agent-stream-dot')).toBeVisible();
 
     // Close the drawer mid-stream -> stays hidden + inert while TopBar Ask shows the quiet 5px monochrome dot
     await drawer.getByRole('button', { name: 'Close Assistant' }).click();
@@ -2959,16 +2976,16 @@ test.describe('Built-in Page Agent', () => {
       { type: 'finish-step' },
     ]);
 
-    // Data card renders immediately above "Synthesizing findings…", while web-sources waits for prose.
+    // Data card renders immediately above the Stage A pulsing dot, while web-sources waits for prose.
     const trendCard = drawer.locator('[data-card-type="value-trend"]');
-    const synthIndicator = drawer.getByTestId('agent-synthesizing-indicator');
+    const waitDot = drawer.getByTestId('agent-stream-dot');
     await expect(trendCard).toBeVisible();
-    await expect(synthIndicator).toBeVisible();
+    await expect(waitDot).toBeVisible();
     await expect(drawer.locator('[data-card-type="web-sources"]')).toHaveCount(0);
 
     const trendBoxPre = (await trendCard.boundingBox())!;
-    const synthBoxPre = (await synthIndicator.boundingBox())!;
-    expect(trendBoxPre.y + trendBoxPre.height).toBeLessThanOrEqual(synthBoxPre.y + 1);
+    const dotBoxPre = (await waitDot.boundingBox())!;
+    expect(trendBoxPre.y + trendBoxPre.height).toBeLessThanOrEqual(dotBoxPre.y + 1);
 
     // 2. First prose chunk arrives -> body overflows and stays pinned at bottom; web-sources appears BELOW prose.
     const chunk1 = Array.from(
@@ -2986,9 +3003,9 @@ test.describe('Built-in Page Agent', () => {
     const sourcesCard = drawer.locator('[data-card-type="web-sources"]');
     await expect(sourcesCard).toBeVisible();
 
-    // Strict chronological DOM & visual order: tools -> value-trend -> SafeMarkdown prose -> web-sources.
+    // Strict chronological DOM & visual order: Activity Trace -> value-trend -> SafeMarkdown prose -> web-sources.
     const order = await drawer.evaluate((el) => {
-      const tools = el.querySelector('[data-testid="agent-tools-details"]');
+      const tools = el.querySelector('[data-testid="agent-activity-trace"]');
       const dataCard = el.querySelector('[data-card-type="value-trend"]');
       const prose = el.querySelector('.agent-md');
       const citations = el.querySelector('[data-card-type="web-sources"]');
@@ -3304,6 +3321,8 @@ test.describe('Mobile Assistant Drawer Scroll Isolation', () => {
     await drawer.getByRole('button', { name: 'Send' }).click();
     const priceCard = drawer.locator('[data-card-type="token-price"]');
     await expect(priceCard).toBeVisible();
+    await expect(priceCard.locator('svg[data-token-mark="ethereum"]')).toBeVisible();
+    await expect(priceCard.locator('.agent-card-monogram')).toHaveCount(0);
     await expect(drawer.locator('.agent-md')).toContainText('Mobile audit point 26');
 
     const bodyEl = drawer.locator('.agent-body');
@@ -3686,27 +3705,90 @@ test.describe('Mobile Assistant Drawer Scroll Isolation', () => {
     expect('reasoning' in receivedBodies[0]).toBe(false);
     expect('model' in receivedBodies[0]).toBe(false);
 
-    // Both reasoning segments render as collapsed "Thought" disclosures and expand independently on click
-    const reasoningBlocks = drawer.getByTestId('agent-reasoning');
-    await expect(reasoningBlocks).toHaveCount(2);
+    // Multi-step reasoning + tool consolidate into ONE single Activity Trace collapsed by default, revealing all thoughts + tool in order on click
+    const trace = drawer.getByTestId('agent-activity-trace');
+    await expect(trace).toHaveCount(1);
+    await expect(trace).not.toHaveAttribute('open', '');
+    await expect(trace.locator('summary')).toContainText('Checked ETH price');
 
-    const firstThought = reasoningBlocks.nth(0);
-    const secondThought = reasoningBlocks.nth(1);
-    await expect(firstThought).not.toHaveAttribute('open', '');
-    await expect(secondThought).not.toHaveAttribute('open', '');
-    await expect(firstThought.locator('summary')).toHaveText('Thought');
-    await expect(secondThought.locator('summary')).toHaveText('Thought');
+    await trace.locator('summary').click();
+    await expect(trace).toHaveAttribute('open', '');
+    const thoughts = trace.getByTestId('agent-trace-thought');
+    await expect(thoughts).toHaveCount(2);
+    await expect(thoughts.nth(0)).toContainText('Step 1 thought: check live ETH spot price first.');
+    await expect(thoughts.nth(1)).toContainText('Step 2 thought: synthesize valuation with ETH at $2,450.');
+  });
 
-    await firstThought.locator('summary').click();
-    await expect(firstThought).toHaveAttribute('open', '');
-    await expect(firstThought.locator('.agent-reasoning-body')).toBeVisible();
-    await expect(firstThought).toContainText('Step 1 thought: check live ETH spot price first.');
-    await expect(secondThought).not.toHaveAttribute('open', '');
+  test('consolidates retries into ONE Activity Trace with zero warning badge when recovered and strips leaked DSML markup', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
 
-    await secondThought.locator('summary').click();
-    await expect(secondThought).toHaveAttribute('open', '');
-    await expect(secondThought.locator('.agent-reasoning-body')).toBeVisible();
-    await expect(secondThought).toContainText('Step 2 thought: synthesize valuation with ETH at $2,450.');
+    await mockAgentEndpoints(page, {
+      chatChunks: [
+        { type: 'start', messageId: 'asst-v10-retry-dsml' },
+        { type: 'start-step' },
+        { type: 'reasoning-start', id: 'r-1' },
+        { type: 'reasoning-delta', id: 'r-1', delta: 'Attempt 1 patch.' },
+        { type: 'reasoning-end', id: 'r-1' },
+        { type: 'tool-input-available', toolCallId: 'tc-p1', toolName: 'patch_portfolio_page', input: { ops: [] } },
+        { type: 'tool-output-available', toolCallId: 'tc-p1', output: { error: 'Invalid ops' } },
+        { type: 'finish-step' },
+        { type: 'start-step' },
+        { type: 'reasoning-start', id: 'r-2' },
+        { type: 'reasoning-delta', id: 'r-2', delta: 'Attempt 2 patch.' },
+        { type: 'reasoning-end', id: 'r-2' },
+        { type: 'tool-input-available', toolCallId: 'tc-p2', toolName: 'patch_portfolio_page', input: { ops: [] } },
+        { type: 'tool-output-available', toolCallId: 'tc-p2', output: { error: 'Invalid block' } },
+        { type: 'finish-step' },
+        { type: 'start-step' },
+        { type: 'reasoning-start', id: 'r-3' },
+        { type: 'reasoning-delta', id: 'r-3', delta: 'Attempt 3 patch.' },
+        { type: 'reasoning-end', id: 'r-3' },
+        { type: 'tool-input-available', toolCallId: 'tc-p3', toolName: 'patch_portfolio_page', input: { ops: [] } },
+        { type: 'tool-output-available', toolCallId: 'tc-p3', output: { error: 'Invalid theme' } },
+        { type: 'finish-step' },
+        { type: 'start-step' },
+        { type: 'reasoning-start', id: 'r-4' },
+        { type: 'reasoning-delta', id: 'r-4', delta: 'Final clean patch succeeded.' },
+        { type: 'reasoning-end', id: 'r-4' },
+        { type: 'tool-input-available', toolCallId: 'tc-p4', toolName: 'patch_portfolio_page', input: { ops: [{ op: 'set_meta', title: 'ETH Desk' }] } },
+        { type: 'tool-output-available', toolCallId: 'tc-p4', output: { title: 'ETH Desk', revision: 2 } },
+        {
+          type: 'text-start',
+          id: 'txt-dsml',
+        },
+        {
+          type: 'text-delta',
+          id: 'txt-dsml',
+          delta:
+            '< | DSML | function_calls>< | DSML | invoke name="patch_portfolio_page">< | DSML | parameter name="ops">[]</ | DSML | parameter></ | DSML | invoke></ | DSML | function_calls>Updated your Folio cleanly.',
+        },
+        { type: 'text-end', id: 'txt-dsml' },
+        { type: 'finish-step' },
+        { type: 'finish', finishReason: 'stop' },
+      ],
+    });
+
+    await page.goto(`/${WALLET}`);
+    await expect(page.locator('.layer').first()).toBeVisible();
+    const drawer = await ensureDrawerOpen(page);
+    const textarea = drawer.getByRole('textbox', { name: 'Ask Assistant' });
+    await textarea.fill('Update the folio theme and layout');
+    await textarea.press('Enter');
+
+    await expect(drawer.locator('.agent-md')).toContainText('Updated your Folio cleanly.');
+    await expect(drawer).not.toContainText('DSML');
+    await expect(drawer).not.toContainText('function_calls');
+
+    const trace = drawer.getByTestId('agent-activity-trace');
+    await expect(trace).toHaveCount(1);
+    await expect(trace.locator('summary')).toHaveText('Updated folio');
+    await expect(trace.getByTestId('agent-tools-warning')).toHaveCount(0);
+
+    await trace.locator('summary').click();
+    const rail = trace.getByTestId('agent-step-rail');
+    await expect(rail.getByTestId('agent-trace-thought')).toHaveCount(4);
+    await expect(rail.locator('.agent-step-pill-retried')).toHaveCount(3);
+    await expect(rail.locator('.agent-tools-ok')).toHaveCount(1);
   });
 
   test('on 390x844 mobile streaming, places data card above prose, never snaps back when scrolled up across chunks, and re-pins via jump-to-bottom', async ({ page }) => {
@@ -3820,7 +3902,7 @@ test.describe('Mobile Assistant Drawer Scroll Isolation', () => {
     ]);
 
     await expect(drawer.locator('[data-card-type="value-trend"]')).toBeVisible();
-    await expect(drawer.getByTestId('agent-synthesizing-indicator')).toBeVisible();
+    await expect(drawer.getByTestId('agent-stream-dot')).toBeVisible();
     await expect(drawer.locator('[data-card-type="web-sources"]')).toHaveCount(0);
 
     // 2. First streaming prose wave overflows the mobile floating card and stays pinned at bottom.
@@ -3924,4 +4006,71 @@ test.describe('Mobile Assistant Drawer Scroll Isolation', () => {
     await expect(jumpBtn).toHaveCount(0);
     expect(Math.abs((await page.evaluate(() => window.scrollY)) - hostScrollY)).toBeLessThanOrEqual(1);
   });
+});
+
+test('TokenLogo renders built-in SVG brand marks for omitted and failed image URLs on TokenPriceCard', async ({ page }) => {
+  await page.route('**/broken-btc-logo.png', async (route) => {
+    await route.fulfill({ status: 404, body: '' });
+  });
+
+  await mockAgentEndpoints(page, {
+    chatChunks: [
+      { type: 'start', messageId: 'msg-token-marks' },
+      { type: 'start-step' },
+      {
+        type: 'data-ui-card',
+        id: 'card-eth-null',
+        data: {
+          cardId: 'card-eth-null',
+          cardType: 'token-price',
+          title: 'ETH Price',
+          payload: {
+            symbol: 'ETH',
+            name: 'Ethereum',
+            logoUrl: null,
+            priceUsd: 3120,
+            change24hPct: 2.1,
+          },
+        },
+      },
+      {
+        type: 'data-ui-card',
+        id: 'card-btc-404',
+        data: {
+          cardId: 'card-btc-404',
+          cardType: 'token-price',
+          title: 'BTC Price',
+          payload: {
+            symbol: 'BTC',
+            name: 'Bitcoin',
+            logoUrl: '/broken-btc-logo.png',
+            priceUsd: 96200,
+            change24hPct: 1.4,
+          },
+        },
+      },
+      { type: 'text-start', id: 'txt-marks' },
+      { type: 'text-delta', id: 'txt-marks', delta: 'ETH and BTC quotes loaded.' },
+      { type: 'text-end', id: 'txt-marks' },
+      { type: 'finish-step' },
+      { type: 'finish', finishReason: 'stop' },
+    ],
+  });
+
+  await page.goto(`/${WALLET}`);
+  await expect(page.locator('.layer').first()).toBeVisible();
+  const drawer = await ensureDrawerOpen(page);
+
+  const textarea = drawer.getByRole('textbox', { name: 'Ask Assistant' });
+  await textarea.fill('Show ETH and BTC prices');
+  await textarea.press('Enter');
+
+  const cards = drawer.locator('[data-card-type="token-price"]');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.nth(0).locator('svg[data-token-mark="ethereum"]')).toBeVisible();
+  await expect(cards.nth(0).locator('.agent-card-monogram')).toHaveCount(0);
+
+  // Broken image URL triggers onError and recovers immediately into the Bitcoin SVG mark
+  await expect(cards.nth(1).locator('svg[data-token-mark="bitcoin"]')).toBeVisible();
+  await expect(cards.nth(1).locator('.agent-card-monogram')).toHaveCount(0);
 });

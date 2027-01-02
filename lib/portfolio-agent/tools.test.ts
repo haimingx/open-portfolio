@@ -45,6 +45,7 @@ vi.mock('@/lib/trending', () => ({
 
 vi.mock('@/lib/reference', () => ({
   getChains: mocks.getChains,
+  getTokenCatalog: vi.fn(async () => ({ meta: {}, logos: {} })),
 }));
 
 vi.mock('@/lib/chaintable', async (importOriginal) => {
@@ -912,10 +913,12 @@ describe('getRecentTokenTransfers SQL/input safety', () => {
   });
 });
 
-describe('web_search server tool (10th Dual-Output tool)', () => {
-  it('registers web_search in portfolioServerTools (10 tools), forwards recency, and surfaces asOfUtc and publishedAt while keeping llmView URL-free', async () => {
-    expect(portfolioServerTools).toHaveLength(10);
+describe('web_search server tool & registered server tool catalog', () => {
+  it('registers web_search and page builder tools in portfolioServerTools (12 tools), forwards recency, and surfaces asOfUtc and publishedAt while keeping llmView URL-free', async () => {
+    expect(portfolioServerTools).toHaveLength(12);
     expect(portfolioServerTools.some((t) => t.name === 'web_search')).toBe(true);
+    expect(portfolioServerTools.some((t) => t.name === 'create_or_replace_portfolio_page')).toBe(true);
+    expect(portfolioServerTools.some((t) => t.name === 'patch_portfolio_page')).toBe(true);
 
     const searchSpy = vi.fn(async ({ query }: { query: string; recency?: string }) => ({
       query,

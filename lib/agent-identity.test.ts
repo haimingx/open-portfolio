@@ -12,6 +12,7 @@ import {
 import {
   getSessionStore,
   resolveAnonymousPageActor,
+  resolveAnonymousPageActorFromCookieValue,
   resolveRequestActor,
   setSessionStoreForTesting,
   type AuthSessionReader,
@@ -298,5 +299,9 @@ describe('agent-identity and auth capabilities', () => {
     expect(
       resolveAnonymousPageActor(existingReq, { issueAnonIfMissing: false, env }),
     ).toEqual({ anonId: issued.anonId, setCookieHeaders: [] });
+
+    expect(resolveAnonymousPageActorFromCookieValue(raw, { env })).toBe(issued.anonId);
+    expect(resolveAnonymousPageActorFromCookieValue(undefined, { env })).toBeNull();
+    expect(resolveAnonymousPageActorFromCookieValue('v1.tampered.123.bad', { env })).toBeNull();
   });
 });

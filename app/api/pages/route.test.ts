@@ -40,6 +40,7 @@ import type { Portfolio } from '@/lib/types';
 import { GET as listPages, POST as createPage } from './route';
 import { DELETE as deletePage, GET as getPage, PATCH as patchPage } from './[id]/route';
 import { POST as publishPage } from './[id]/publish/route';
+import { POST as restorePage } from './[id]/restore/route';
 
 const TEST_SECRET = 'pages-route-test-secret';
 const ADDR_A = '0x1111111111111111111111111111111111111111';
@@ -161,6 +162,7 @@ describe('/api/pages CRUD, security guards, and publish lifecycle', () => {
           templateId: 'executive-overview',
           wallets: [{ wallet: 'alice.eth', label: 'Primary' }],
           title: 'Alice Overview',
+          sourceSessionId: 'sess-alice-origin',
         }),
       }),
     );
@@ -173,12 +175,34 @@ describe('/api/pages CRUD, security guards, and publish lifecycle', () => {
     const ownerCookieHeader = `${DEFAULT_ANON_COOKIE_NAME}=${encodeURIComponent(rawToken)}`;
 
     const createdBody = (await createRes.json()) as {
-      page: { id: string; slug: string; revision: number; visibility: string; primaryAddress: string };
+      page: {
+        id: string;
+        slug: string;
+        sourceSessionId: string | null;
+        revision: number;
+        visibility: string;
+        primaryAddress: string;
+      };
     };
     const { id } = createdBody.page;
     expect(createdBody.page.primaryAddress).toBe(ADDR_A);
+    expect(createdBody.page.sourceSessionId).toBe('sess-alice-origin');
     expect(createdBody.page.visibility).toBe('draft');
     expect(createdBody.page.revision).toBe(1);
+
+    // GET /api/pages exposes sourceSessionId on every listed summary for Scheme A dual-entry navigation
+    const listedRes = await listPages(
+      new Request('https://example.com/api/pages', {
+        headers: { cookie: ownerCookieHeader },
+      }),
+    );
+    expect(listedRes.status).toBe(200);
+    const listedBody = (await listedRes.json()) as {
+      pages: Array<{ id: string; sourceSessionId: string | null }>;
+    };
+    expect(listedBody.pages[0]).toEqual(
+      expect.objectContaining({ id, sourceSessionId: 'sess-alice-origin' }),
+    );
 
     const ctx = { params: Promise.resolve({ id }) };
 
@@ -253,7 +277,7 @@ describe('/api/pages CRUD, security guards, and publish lifecycle', () => {
     expect(patchedBody.page.walletAddresses).toEqual([ADDR_A, ADDR_B]);
     expect(patchedBody.page.spec.theme.palette).toBe('blend');
 
-    // Owner DELETE succeeds and subsequent GET is 404
+    // Owner DELETE soft-deletes: default GET is 404, but owner GET ?includeDeleted=1&includePreview=1 still works
     const delRes = await deletePage(
       new Request(`https://example.com/api/pages/${id}`, {
         method: 'DELETE',
@@ -271,6 +295,59 @@ describe('/api/pages CRUD, security guards, and publish lifecycle', () => {
       ctx,
     );
     expect(afterDel.status).toBe(404);
+
+    // Non-owner cannot read soft-deleted folio even with includeDeleted=1
+    const intruderSoftRead = await getPage(
+      withAnonCookie(`https://example.com/api/pages/${id}?includeDeleted=1`, 'intruder'),
+      ctx,
+    );
+    expect(intruderSoftRead.status).toBe(404);
+
+    // Owner CAN preview soft-deleted folio for chat history continuity
+    const ownerSoftRead = await getPage(
+      new Request(`https://example.com/api/pages/${id}?includePreview=1&includeDeleted=1`, {
+        headers: { cookie: ownerCookieHeader },
+      }),
+      ctx,
+    );
+    expect(ownerSoftRead.status).toBe(200);
+    const softBody = (await ownerSoftRead.json()) as {
+      page: { id: string; deletedAt: string | null };
+      previewData: { masthead: { totalUsd: number } };
+    };
+    expect(softBody.page.deletedAt).toBeTruthy();
+    expect(softBody.previewData.masthead.totalUsd).toBeGreaterThan(0);
+
+    // Non-owner restore is rejected with 404; owner restore succeeds and makes GET return 200 again
+    const intruderRestore = await restorePage(
+      withAnonCookie(`https://example.com/api/pages/${id}/restore`, 'intruder', {
+        method: 'POST',
+      }),
+      ctx,
+    );
+    expect(intruderRestore.status).toBe(404);
+
+    const ownerRestore = await restorePage(
+      new Request(`https://example.com/api/pages/${id}/restore`, {
+        method: 'POST',
+        headers: { cookie: ownerCookieHeader },
+      }),
+      ctx,
+    );
+    expect(ownerRestore.status).toBe(200);
+    const restoredBody = (await ownerRestore.json()) as {
+      page: { id: string; deletedAt: string | null };
+    };
+    expect(restoredBody.page.id).toBe(id);
+    expect(restoredBody.page.deletedAt).toBeNull();
+
+    const afterRestore = await getPage(
+      new Request(`https://example.com/api/pages/${id}`, {
+        headers: { cookie: ownerCookieHeader },
+      }),
+      ctx,
+    );
+    expect(afterRestore.status).toBe(200);
   });
 
   it('rejects publish with 503 when DATABASE_URL is unset and publishes cleanly when configured', async () => {
@@ -318,8 +395,8 @@ describe('/api/pages CRUD, security guards, and publish lifecycle', () => {
       expiresAt: string;
     };
     expect(pubBody.slug).toBe(page.slug);
-    expect(pubBody.url).toBe(`/p/${page.slug}`);
-    expect(pubBody.cardUrl).toBe(`/p/${page.slug}/card`);
+    expect(pubBody.url).toBe(`/folio/${page.slug}`);
+    expect(pubBody.cardUrl).toBe(`/folio/${page.slug}/card`);
     expect(pubBody.visibility).toBe('unlisted');
     expect(pubBody.expiresAt).toBeTruthy();
 

@@ -259,4 +259,29 @@ describe('createStickToBottomController', () => {
     smoothCtrl.dispose();
     reducedCtrl.dispose();
   });
+
+  it('does not yank scrollTop when content resizes while idle (shouldFollowResize returns false)', () => {
+    let streaming = false;
+    const { el } = makeScrollElement({ scrollTop: 320, scrollHeight: 720, clientHeight: 400 });
+    const ctrl = createStickToBottomController({
+      getElement: () => el,
+      shouldFollowResize: () => streaming,
+    });
+
+    ctrl.resetSyncFromDom();
+    expect(el.scrollTop).toBe(320);
+
+    // User clicks Preview on an inline Folio card while idle -> scrollHeight grows by 300px, scrollTop MUST stay at 320px!
+    el.scrollHeight = 1020;
+    ctrl.handleContentResize();
+    expect(el.scrollTop).toBe(320);
+
+    // When active streaming resumes, handleContentResize follows growth again.
+    streaming = true;
+    el.scrollHeight = 1200;
+    ctrl.handleContentResize();
+    expect(el.scrollTop).toBe(800);
+
+    ctrl.dispose();
+  });
 });

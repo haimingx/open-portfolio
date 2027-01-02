@@ -17,6 +17,7 @@ import {
   PAGE_SLUG_RE,
   PortfolioPageLimitError,
   PUBLISHED_TTL_DAYS,
+  SOFT_DELETE_RETENTION_DAYS,
   type DrizzlePagePgDb,
   type PortfolioPageStore,
 } from './store';
@@ -50,6 +51,7 @@ interface MockPageRow {
   isTemplate: boolean;
   publishedAt: Date | null;
   expiresAt: Date | null;
+  deletedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -69,6 +71,7 @@ const COL_MAP: Record<string, keyof MockPageRow> = {
   is_template: 'isTemplate',
   published_at: 'publishedAt',
   expires_at: 'expiresAt',
+  deleted_at: 'deletedAt',
   created_at: 'createdAt',
   updated_at: 'updatedAt',
 };
@@ -349,6 +352,69 @@ function runStoreContractSuite(
         spec: sampleSpec('Replacement'),
       });
       expect(replacement.title).toBe('Replacement');
+    });
+
+    it('supports soft delete (deletedAt), owner-only includeDeleted & restore, and 7-day physical purge', async () => {
+      const clock = { now: new Date('2026-06-01T00:00:00.000Z') };
+      const store = createStore(clock);
+
+      const page = await store.createPage({
+        ownerAnonId: 'anon-soft',
+        spec: sampleSpec('Live Folio'),
+      });
+      const published = await store.setPageVisibility(page.id, 'anon-soft', 'unlisted');
+      expect(published?.visibility).toBe('unlisted');
+      expect(await store.getPublicPageBySlug(page.slug)).not.toBeNull();
+
+      // Owner can read by slug as well; non-owner gets null
+      expect((await store.getPageBySlugForOwner(page.slug, 'anon-soft'))?.id).toBe(page.id);
+      expect(await store.getPageBySlugForOwner(page.slug, 'anon-intruder')).toBeNull();
+      expect(await store.getPageBySlugForOwner('BAD_SLUG!', 'anon-soft')).toBeNull();
+
+      // Soft-delete hides from active lists, default owner read (id & slug), and public slug immediately
+      const deleted = await store.deletePage(page.id, 'anon-soft');
+      expect(deleted).toEqual({ deleted: true, slug: page.slug });
+      expect(await store.deletePage(page.id, 'anon-soft')).toEqual({ deleted: false });
+      expect(await store.listPagesByOwner('anon-soft')).toEqual([]);
+      expect(await store.getPublicPageBySlug(page.slug)).toBeNull();
+      expect(await store.getPageByIdForOwner(page.id, 'anon-soft')).toBeNull();
+      expect(await store.getPageBySlugForOwner(page.slug, 'anon-soft')).toBeNull();
+      expect(
+        (await store.getPageBySlugForOwner(page.slug, 'anon-soft', { includeDeleted: true }))?.id,
+      ).toBe(page.id);
+
+      // Owner can still read soft-deleted folio with includeDeleted: true; non-owner still gets null
+      const softRead = await store.getPageByIdForOwner(page.id, 'anon-soft', {
+        includeDeleted: true,
+      });
+      expect(softRead?.id).toBe(page.id);
+      expect(softRead?.deletedAt).toBe(clock.now.toISOString());
+      expect(
+        await store.getPageByIdForOwner(page.id, 'anon-intruder', { includeDeleted: true }),
+      ).toBeNull();
+      expect(await store.restorePage(page.id, 'anon-intruder')).toBeNull();
+
+      // Restore brings folio back to active list & restores live public URL
+      clock.now = new Date(clock.now.getTime() + 2 * DAY_MS);
+      const restored = await store.restorePage(page.id, 'anon-soft');
+      expect(restored?.deletedAt).toBeNull();
+      expect(restored?.visibility).toBe('unlisted');
+      expect((await store.listPagesByOwner('anon-soft')).map((p) => p.id)).toEqual([page.id]);
+      expect(await store.getPublicPageBySlug(page.slug)).not.toBeNull();
+
+      // Soft-delete again -> within 6 days NOT purged; past 7 days physically purged by cron
+      await store.deletePage(page.id, 'anon-soft');
+      clock.now = new Date(clock.now.getTime() + (SOFT_DELETE_RETENTION_DAYS - 1) * DAY_MS);
+      expect((await store.pruneExpiredAnonymousPages()).deletedCount).toBe(0);
+      expect(
+        await store.getPageByIdForOwner(page.id, 'anon-soft', { includeDeleted: true }),
+      ).not.toBeNull();
+
+      clock.now = new Date(clock.now.getTime() + 2 * DAY_MS);
+      expect((await store.pruneExpiredAnonymousPages()).deletedCount).toBe(1);
+      expect(
+        await store.getPageByIdForOwner(page.id, 'anon-soft', { includeDeleted: true }),
+      ).toBeNull();
     });
   });
 }

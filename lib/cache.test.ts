@@ -29,6 +29,16 @@ describe('sharedCache', () => {
     vi.unstubAllEnvs();
   });
 
+  it('isolates cache keys when CHAINTABLE_API_BASE is set so mock/E2E runs never poison live wallet history', async () => {
+    vi.stubEnv('VERCEL_DEPLOYMENT_ID', 'dpl_123');
+    vi.stubEnv('CHAINTABLE_API_BASE', 'http://localhost:4010');
+    vi.resetModules();
+    const { sharedCache: isolated } = await import('./cache');
+    isolated(async () => [125], ['value-at-day'], { revalidate: 86400, version: '2' });
+    expect(registered.at(-1)!.keyParts).toEqual(['value-at-day', '2', 'http://localhost:4010']);
+    vi.unstubAllEnvs();
+  });
+
   it('hands unstable_cache a callback whose source text does not depend on the bundle', async () => {
     const a = sharedCache(async (x: string) => `a${x}`, ['a'], { revalidate: 60 });
     const b = sharedCache(async (x: string) => `b${x}`, ['b'], { revalidate: 60 });

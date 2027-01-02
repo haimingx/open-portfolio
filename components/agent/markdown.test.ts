@@ -3,8 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { SafeMarkdown, preprocessMarkdown, sanitizeMarkdownHref } from './markdown';
 
-const renderMd = (content: string) =>
-  renderToStaticMarkup(createElement(SafeMarkdown, { content }));
+const renderMd = (content: string, isStreaming?: boolean) =>
+  renderToStaticMarkup(createElement(SafeMarkdown, { content, isStreaming }));
 
 describe('SafeMarkdown GFM, CJK emphasis, TeX normalization, and safety invariants', () => {
   it('renders thematic breaks (---) as <hr> and h1..h6 headings cleanly as h2..h6', () => {
@@ -183,5 +183,19 @@ describe('SafeMarkdown GFM, CJK emphasis, TeX normalization, and safety invarian
     expect(sanitizeMarkdownHref('javascript:alert(1)')).toBeNull();
     expect(sanitizeMarkdownHref('data:text/html,1')).toBeNull();
     expect(sanitizeMarkdownHref('//evil.com')).toBeNull();
+  });
+
+  it('sets data-streaming="true" strictly while isStreaming is true without altering markdown content', () => {
+    const idleHtml = renderMd('ETH is trading near $3,120.\n\n- Spot liquidity remains deep');
+    expect(idleHtml).toContain('<div class="agent-md">');
+    expect(idleHtml).not.toContain('data-streaming="true"');
+
+    const streamingHtml = renderMd(
+      'ETH is trading near $3,120.\n\n- Spot liquidity remains deep',
+      true,
+    );
+    expect(streamingHtml).toContain('<div class="agent-md" data-streaming="true">');
+    expect(streamingHtml).toContain('<p>ETH is trading near $3,120.</p>');
+    expect(streamingHtml).toContain('<li>Spot liquidity remains deep</li>');
   });
 });
