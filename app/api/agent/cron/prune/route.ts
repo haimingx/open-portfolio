@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { getSessionStore } from '@/lib/agent-identity';
 import { isDatabaseConfigured } from '@/lib/db';
+import { getPortfolioPageStore, isMissingRelationError } from '@/lib/portfolio-pages/store';
 
 const ANONYMOUS_SESSION_RETENTION_DAYS = 30;
 
@@ -39,7 +40,7 @@ export async function GET(request: Request): Promise<Response> {
 
   if (!isDatabaseConfigured()) {
     return Response.json(
-      { ok: true, skipped: 'database-not-configured', prunedCount: 0 },
+      { ok: true, skipped: 'database-not-configured', prunedCount: 0, prunedPagesCount: 0 },
       { headers: { 'Cache-Control': 'no-store' } },
     );
   }
@@ -47,7 +48,7 @@ export async function GET(request: Request): Promise<Response> {
   const store = getSessionStore();
   if (!isPrunableStore(store)) {
     return Response.json(
-      { ok: true, skipped: 'store-not-prunable', prunedCount: 0 },
+      { ok: true, skipped: 'store-not-prunable', prunedCount: 0, prunedPagesCount: 0 },
       { headers: { 'Cache-Control': 'no-store' } },
     );
   }
@@ -56,8 +57,21 @@ export async function GET(request: Request): Promise<Response> {
     const { deletedCount } = await store.pruneExpiredAnonymousSessions(
       ANONYMOUS_SESSION_RETENTION_DAYS,
     );
+
+    let prunedPagesCount = 0;
+    try {
+      const pageStore = getPortfolioPageStore();
+      const pageResult = await pageStore.pruneExpiredAnonymousPages();
+      prunedPagesCount = pageResult.deletedCount;
+    } catch (pageError) {
+      // Allow daily session pruning to succeed cleanly even if portfolio_pages is not yet migrated.
+      if (!isMissingRelationError(pageError)) {
+        throw pageError;
+      }
+    }
+
     return Response.json(
-      { ok: true, prunedCount: deletedCount },
+      { ok: true, prunedCount: deletedCount, prunedPagesCount },
       { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (error) {

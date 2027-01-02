@@ -7,6 +7,11 @@ export const DEFAULT_CHAT_IP_LIMIT = 20;
 export const DEFAULT_CHAT_ACTOR_LIMIT = 10;
 export const DEFAULT_SESSION_IP_LIMIT = 60;
 export const DEFAULT_RATE_WINDOW_MS = 60_000;
+export const DEFAULT_PAGE_MUTATION_ACTOR_LIMIT = 20;
+export const DEFAULT_PAGE_MUTATION_IP_LIMIT = 30;
+export const DEFAULT_PAGE_PUBLISH_ACTOR_LIMIT = 5;
+export const DEFAULT_PAGE_PUBLISH_IP_LIMIT = 10;
+export const DEFAULT_PAGE_PUBLISH_WINDOW_MS = 60 * 60 * 1000;
 
 const MAX_MEMORY_BUCKETS = 2000;
 
@@ -181,5 +186,71 @@ export async function checkSessionRateLimit(params: {
   if (!ipRes.allowed) {
     return { allowed: false, retryAfterSec: ipRes.retryAfterSec, reason: 'ip' };
   }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+export async function checkPageMutationRateLimit(params: {
+  ip: string;
+  actorKey?: string;
+  ipLimit?: number;
+  actorLimit?: number;
+  windowMs?: number;
+  nowMs?: number;
+}): Promise<AgentRateLimitResult> {
+  const windowMs = params.windowMs ?? DEFAULT_RATE_WINDOW_MS;
+  const nowMs = params.nowMs ?? Date.now();
+  const ipLimit = params.ipLimit ?? DEFAULT_PAGE_MUTATION_IP_LIMIT;
+  const actorLimit = params.actorLimit ?? DEFAULT_PAGE_MUTATION_ACTOR_LIMIT;
+
+  const ipRes = await checkSingleLimit(`page:mut:ip:${params.ip}`, ipLimit, windowMs, nowMs);
+  if (!ipRes.allowed) {
+    return { allowed: false, retryAfterSec: ipRes.retryAfterSec, reason: 'ip' };
+  }
+
+  if (params.actorKey) {
+    const actorRes = await checkSingleLimit(
+      `page:mut:actor:${params.actorKey}`,
+      actorLimit,
+      windowMs,
+      nowMs,
+    );
+    if (!actorRes.allowed) {
+      return { allowed: false, retryAfterSec: actorRes.retryAfterSec, reason: 'actor' };
+    }
+  }
+
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+export async function checkPagePublishRateLimit(params: {
+  ip: string;
+  actorKey?: string;
+  ipLimit?: number;
+  actorLimit?: number;
+  windowMs?: number;
+  nowMs?: number;
+}): Promise<AgentRateLimitResult> {
+  const windowMs = params.windowMs ?? DEFAULT_PAGE_PUBLISH_WINDOW_MS;
+  const nowMs = params.nowMs ?? Date.now();
+  const ipLimit = params.ipLimit ?? DEFAULT_PAGE_PUBLISH_IP_LIMIT;
+  const actorLimit = params.actorLimit ?? DEFAULT_PAGE_PUBLISH_ACTOR_LIMIT;
+
+  const ipRes = await checkSingleLimit(`page:pub:ip:${params.ip}`, ipLimit, windowMs, nowMs);
+  if (!ipRes.allowed) {
+    return { allowed: false, retryAfterSec: ipRes.retryAfterSec, reason: 'ip' };
+  }
+
+  if (params.actorKey) {
+    const actorRes = await checkSingleLimit(
+      `page:pub:actor:${params.actorKey}`,
+      actorLimit,
+      windowMs,
+      nowMs,
+    );
+    if (!actorRes.allowed) {
+      return { allowed: false, retryAfterSec: actorRes.retryAfterSec, reason: 'actor' };
+    }
+  }
+
   return { allowed: true, retryAfterSec: 0 };
 }

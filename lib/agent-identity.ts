@@ -201,6 +201,57 @@ export async function resolveRequestActor(
   };
 }
 
+export interface ResolveAnonymousPageActorOptions {
+  issueAnonIfMissing?: boolean;
+  env?: Record<string, string | undefined>;
+  nowMs?: number;
+}
+
+export interface ResolvedAnonymousPageActor {
+  anonId: string | null;
+  setCookieHeaders: string[];
+}
+
+/**
+ * Resolves or lazily issues the signed HttpOnly agent_anon_id cookie for portfolio page routes
+ * without requiring Better Auth or hitting any session store.
+ */
+export function resolveAnonymousPageActor(
+  request: Request,
+  options: ResolveAnonymousPageActorOptions = {},
+): ResolvedAnonymousPageActor {
+  const env = options.env ?? process.env;
+  const nowMs = options.nowMs ?? Date.now();
+  const secret = resolveAnonSecret(env);
+  const secureCookie = env.NODE_ENV === 'production';
+
+  const rawAnonCookie = parseCookieHeader(
+    request.headers.get('cookie'),
+    DEFAULT_ANON_COOKIE_NAME,
+  );
+  const verifiedAnon = verifyAnonToken(rawAnonCookie, secret, undefined, nowMs);
+  if (verifiedAnon) {
+    return {
+      anonId: verifiedAnon.anonId,
+      setCookieHeaders: [],
+    };
+  }
+
+  if (options.issueAnonIfMissing) {
+    const anonId = randomUUID();
+    const token = createAnonToken(anonId, secret, nowMs);
+    return {
+      anonId,
+      setCookieHeaders: [serializeAnonCookie(token, { secure: secureCookie })],
+    };
+  }
+
+  return {
+    anonId: null,
+    setCookieHeaders: [],
+  };
+}
+
 export function applySetCookieHeaders(
   response: Response,
   setCookieHeaders: readonly string[],
