@@ -312,6 +312,9 @@
  "aidevagent": [
   "base"
  ],
+ "aidog": [
+  "base"
+ ],
  "aidoge": [
   "eth"
  ],
@@ -964,12 +967,16 @@
   "base"
  ],
  "avantisfi": [
-  "base"
+  "base",
+  "op"
  ],
  "avantprotocol": [
   "avax",
   "eth",
   "ink"
+ ],
+ "avenia": [
+  "matic"
  ],
  "avocadodao": [
   "bsc",
@@ -2054,7 +2061,19 @@
   "base"
  ],
  "circle_cctp": [
+  "arb",
+  "arc",
+  "avax",
+  "base",
+  "eth",
+  "hood",
+  "hyper",
+  "matic",
+  "monad",
+  "op",
   "sonic",
+  "uni",
+  "world",
   "xlayer"
  ],
  "citadao": [
@@ -10116,6 +10135,9 @@
  "status": [
   "eth"
  ],
+ "stbl": [
+  "bsc"
+ ],
  "stcelo": [
   "celo"
  ],
@@ -10533,6 +10555,10 @@
  ],
  "taikodrips": [
   "taiko"
+ ],
+ "taler": [
+  "base",
+  "eth"
  ],
  "talisman": [
   "eth",
@@ -11524,6 +11550,9 @@
   "taiko",
   "xlayer"
  ],
+ "ushpindex": [
+  "eth"
+ ],
  "usualmoney": [
   "eth"
  ],
@@ -12174,6 +12203,9 @@
  ],
  "xswap_link": [
   "base"
+ ],
+ "xtella": [
+  "bsc"
  ],
  "xter": [
   "bsc",
