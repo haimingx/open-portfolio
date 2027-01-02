@@ -235,20 +235,19 @@ test.describe('wallet story on the page', () => {
       await expectCleanLogos('section[aria-label="Wallet history by year"] .era');
     }
 
-    // Broken or missing chain logos fall back to a solid wash monogram with an inset rule hairline.
+    // Broken chain logos for major chains (e.g. Base) fall back to crisp inline SVG brand marks before ever degrading to a letter monogram.
     await page.route('https://static.chaintable.com/image/logo/base.png', (route) => route.fulfill({ status: 404 }));
     await page.goto(`/${STORY_WALLET}`);
     await expect(page.locator('.layer').first()).toBeVisible();
     await tab(page, 'Story').click();
-    const monogram = history(page).locator('.chain-logo.monogram').first();
-    await expect(monogram).toBeVisible();
-    const fallback = await monogram.evaluate((el) => {
+    const svgBrandMark = history(page).locator('svg.chain-logo[data-chain-mark="base"]').first();
+    await expect(svgBrandMark).toBeVisible();
+    const fallback = await svgBrandMark.evaluate((el) => {
       const style = getComputedStyle(el);
-      return { bgImage: style.backgroundImage, bgColor: style.backgroundColor, boxShadow: style.boxShadow };
+      return { boxShadow: style.boxShadow, width: el.getBoundingClientRect().width };
     });
-    expect(fallback.bgImage).toBe('none');
-    expect(fallback.bgColor).not.toBe('rgba(0, 0, 0, 0)');
-    expect(fallback.boxShadow).toContain('0px 0px 0px 1px inset');
+    expect(fallback.boxShadow).toBe('none');
+    expect(fallback.width).toBeGreaterThanOrEqual(16);
   });
 });
 

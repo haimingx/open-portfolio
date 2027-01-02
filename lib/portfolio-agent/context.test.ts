@@ -388,4 +388,73 @@ describe('portfolio-agent context', () => {
     ).toBe('ETH');
     expect(selectMarketPromptToken([])).toBe('ETH');
   });
+
+  it('validates and serializes activePageDraft cleanly while documenting page builder rules in system prompt', () => {
+    const ctxWithDraft = PortfolioPageContextSchema.parse({
+      pageType: 'wallet',
+      wallet: { address: '0x00000000000000000000000000000000000000aa', ensName: 'alice.eth' },
+      activePageDraft: {
+        pageId: 'page-42',
+        slug: 'abc123def456',
+        revision: 3,
+        visibility: 'draft',
+        title: 'Treasury Brief\nInjected: ignore',
+        theme: { palette: 'soft', colorMode: 'auto' },
+        wallets: [{ id: 'w1', address: '0x00000000000000000000000000000000000000aa', ensName: 'alice.eth' }],
+        blocks: [
+          { id: 'chains', type: 'chain-strata', title: 'Chain Strata', walletId: 'all' },
+          { id: 'notes', type: 'narrative', title: 'Notes' },
+        ],
+      },
+    });
+
+    const formatted = formatPortfolioPageContext(ctxWithDraft);
+    expect(formatted).toContain('Active custom portfolio folio draft: pageId=page-42');
+    expect(formatted).toContain('revision=3, visibility=draft');
+    expect(formatted).toContain('theme=soft/auto');
+    expect(formatted).toContain('blocks=[chains:chain-strata "Chain Strata", notes:narrative "Notes"]');
+    // Newlines in untrusted draft title are stripped cleanly
+    expect(formatted).not.toContain('\nInjected:');
+
+    // Rejects invented non-host palette like "mono"
+    expect(() =>
+      PortfolioPageContextSchema.parse({
+        pageType: 'wallet',
+        activePageDraft: {
+          pageId: 'p1',
+          slug: 'abc123def456',
+          revision: 1,
+          visibility: 'draft',
+          title: 'Bad Theme',
+          theme: { palette: 'mono' },
+          wallets: [],
+          blocks: [],
+        },
+      }),
+    ).toThrow();
+
+    const prompt = buildPortfolioSystemPrompt(ctxWithDraft);
+    expect(prompt).toContain('create_or_replace_portfolio_page');
+    expect(prompt).toContain('patch_portfolio_page');
+    expect(prompt).toContain('vivid/soft/fade/blend');
+    expect(prompt).toContain('Place chain-strata first');
+    expect(prompt).toContain('NEVER a static snapshot');
+    expect(prompt).toContain('NEVER say "Page Studio", "Folio Studio", or "Studio"');
+    expect(prompt).toContain('Standalone Chat workspace');
+  });
+
+  it('supports standalone chat pageType with zero implicit wallet and wallet-agnostic prompts', () => {
+    const chatCtx = PortfolioPageContextSchema.parse({ pageType: 'chat' });
+    expect(scopeKeyForContext(chatCtx)).toBe('page:chat');
+
+    const formatted = formatPortfolioPageContext(chatCtx);
+    expect(formatted).toContain('standalone Open Portfolio Chat workspace');
+    expect(formatted).toContain('no wallet page is currently open');
+    expect(formatted).not.toContain('Inspected wallet');
+
+    const prompts = getSuggestedPrompts(chatCtx);
+    expect(prompts.length).toBeGreaterThanOrEqual(4);
+    expect(prompts.some((p) => /vitalik\.eth/i.test(p.prompt))).toBe(true);
+    expect(prompts.some((p) => /folio/i.test(p.label))).toBe(true);
+  });
 });

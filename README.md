@@ -108,12 +108,13 @@ The share dialog copies the link or the image, posts to X, downloads the card, a
 | [`/llms.txt`](https://openportfolio.io/llms.txt) | Describes all pages, parameters, and counting rules using the deployment's own domain. |
 | [Chaintable CLI](https://github.com/haimingx/chaintable-cli) | For raw on-chain data, includes a local MCP server (`chaintable mcp`). |
 
-### Built-in On-Chain Assistant
+### Built-in On-Chain Assistant & Folios
 
 When `AI_API_KEY` is set, wallet and comparison pages enable the built-in On-Chain Assistant backed by an OpenAI-compatible provider:
 
-- **Layout & shortcuts**: On desktop (`≥ 1280px`), wallet pages open with a resizable docked side pane beside the layers with zero initial model or database calls (no cookie or query is issued until you send a message or open history). Toggle anytime with `Cmd/Ctrl+K`; on mobile and narrow viewports it opens as a floating card.
-- **Live page context & 10 interactive ledger cards**: Reads the active wallet, chain filter, and view mode, and renders structured cards for wallet summary, holdings, 7-day trend, DeFi risk, spam-filtered recent transfers, wallet comparison, token price, trending wallets, allowlist coverage, and live web search. Clicking rows highlights the holding or filters the chain on the page.
+- **Three first-class two-pane workspaces**: Wallet pages (`/[address]`, `/<a>/vs/<b>`) open on desktop (`≥ 1280px`) with a resizable docked Assistant side pane beside the layers (zero initial model or database calls; toggle anytime with `Cmd/Ctrl+K`). Promote any conversation to the dedicated first-class Chat workspace (`/chat` and `/chat/[id]`) with a collapsible **Chats | Folios** sidebar, WYSIWYG context (zero hidden wallet binding), and strict owner-only HTTP 404 isolation.
+- **Live page context & interactive ledger cards**: On wallet and Folio editor pages, reads the active wallet, chain filter, view mode, and active Folio draft; on `/chat` and `/chat/[id]`, operates wallet-agnostically from conversation history. Renders structured cards for wallet summary, holdings, 7-day trend, DeFi risk, spam-filtered recent transfers, wallet comparison, token price, trending wallets, allowlist coverage, live web search, and collapsible inline Folio previews. Clicking rows highlights the holding or filters the chain on the page.
+- **Custom Portfolio Folios (`/folio/<slug>`)**: Ask the Assistant to build a custom portfolio folio, DeFi risk audit, multi-wallet treasury sheet, or head-to-head comparison. Preview folios inline inside chat or open `/folio/<slug>/edit` for the dedicated 2-pane live Folio editor with the four host palettes (`vivid`, `soft`, `fade`, `blend`), scoped Light/Dark preview toggle, inline title editing, hover-revealed block controls, soft-delete with 8-second Undo, and live publishing. Publishing creates a live shareable `/folio/<slug>` page and 1200×630 `/folio/<slug>/card` social image (requires Postgres `DATABASE_URL`; drafts remain editable in memory without Postgres).
 - **Zero-config self-hosting**: Leave `AI_API_KEY` unset to hide the built-in Assistant and make zero model calls, while keeping **Copy Markdown**, **Open in ChatGPT**, and **Open in Claude** in the **Ask** menu.
 
 ## <img src="docs/icons/scale.svg" width="22" height="22" style="vertical-align: middle; margin-right: 4px;" /> How Values Are Counted
@@ -176,16 +177,16 @@ A wallet appears after at least two visitors, and the ranking refreshes every fe
 
 ### Assistant, persistence & auth
 
-Set `AI_API_KEY` (and optionally `AI_BASE_URL`, `AI_MODEL`, and `AI_REASONING_EFFORT`) to enable the built-in Assistant. Without Postgres, chat sessions stay in memory for the life of the process.
+Set `AI_API_KEY` (and optionally `AI_BASE_URL`, `AI_MODEL`, and `AI_REASONING_EFFORT`) to enable the built-in Assistant and Folios. Without Postgres, chat sessions and Folio drafts stay in memory for the life of the process (publishing durable `/folio/<slug>` share links requires Postgres).
 
-To persist sessions across cold starts, connect Postgres (`DATABASE_URL_POOLED` for runtime; direct `DATABASE_URL` or `POSTGRES_URL` for `npm run db:migrate`) and set `AGENT_ANON_SECRET` so anonymous cookies stay valid across deploys. Add `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, and `GOOGLE_*` or `TWITTER_*` OAuth credentials to let visitors sign in and merge anonymous history across devices. Set `CRON_SECRET` so the daily [`vercel.json`](vercel.json) cron (`GET /api/agent/cron/prune` at `03:00` UTC) prunes anonymous sessions older than 30 days.
+To persist sessions and publish custom `/folio/<slug>` folios across cold starts, connect Postgres (`DATABASE_URL_POOLED` for runtime; direct `DATABASE_URL` or `POSTGRES_URL` for `npm run db:migrate`) and set `AGENT_ANON_SECRET` so anonymous cookies stay valid across deploys. Add `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, and `GOOGLE_*` or `TWITTER_*` OAuth credentials to let visitors sign in and merge anonymous chat history across devices. Set `CRON_SECRET` so the daily [`vercel.json`](vercel.json) cron (`GET /api/agent/cron/prune` at `03:00` UTC) prunes expired anonymous sessions and soft-deleted or expired folios.
 
 ### Rate limiting
 
-Opening a wallet that has not been read recently runs a full data read, and a new ENS name costs a lookup. On a public site, add a [Vercel WAF rate limit](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting) by IP covering address and name paths, their cards, Markdown versions, and comparisons:
+Opening a wallet that has not been read recently runs a full data read, and a new ENS name costs a lookup. On a public site, add a [Vercel WAF rate limit](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting) by IP covering address and name paths, their cards, Markdown versions, comparisons, and published portfolio folios:
 
 ```text
-^/(0x[0-9a-fA-F]{40}|[^/]+\.[^/]+)(/card|/intro\.md|/vs/[^/]+(/card)?)?$
+^(/(0x[0-9a-fA-F]{40}|[^/]+\.[^/]+)(/card|/intro\.md|/vs/[^/]+(/card)?)?|/folio/[a-z0-9]+(/card)?)$
 ```
 
 The pattern also matches `/icon.svg`, `/robots.txt`, and `/llms.txt`, which is harmless at a per-IP limit.
@@ -230,13 +231,16 @@ A read where any chain failed is shown but not cached, so the next visit tries a
 
 | Path | Contents |
 | :--- | :--- |
-| `app/` | Routes: home, wallet page, share card, Markdown version, comparison, coverage, `llms.txt`, view recording, and OAuth (`/api/auth`) |
+| `app/` | Routes: home, wallet page, share card, Markdown version, comparison, first-class Chat (`/chat`, `/chat/[id]`), custom Folios (`/folio/[slug]`, `/folio/[slug]/card`, `/folio/[slug]/edit`), coverage, `llms.txt`, view recording, and OAuth (`/api/auth`) |
 | `app/api/agent/` | Streaming chat, session history, actor/auth status (`/me`), and daily prune cron routes |
+| `app/api/pages/` | Anonymous custom portfolio folio CRUD, live preview hydration, soft-delete/restore, and publish routes |
 | `components/` | Server and client UI components for layers, tables, share cards, comparisons, and menus |
-| `components/agent/` | Assistant drawer, page controller, and 10 interactive editorial cards |
+| `components/agent/` | Two-pane Assistant drawer, collapsible Chats/Folios workspace, live Folio editor canvas, and interactive editorial cards |
+| `components/portfolio-blocks/` | Shared portfolio visualization blocks rendered across chat cards, Folio editor, and `/folio/[slug]` |
 | `lib/` | Data reading, calculation, formatting, card design, auth, and Postgres schema, with unit tests next to each module |
 | `lib/agent-core/` | Reusable domain-agnostic agent runtime, model registry, session stores, and headless client SDK |
-| `lib/portfolio-agent/` | On-chain server/client tools, prompts, live page context, and web search provider |
+| `lib/portfolio-agent/` | On-chain and page-builder server/client tools, prompts, live page context, and web search provider |
+| `lib/portfolio-pages/` | Custom page `PageSpecV1` schema, templates, scoped Strata theme CSS, live multi-wallet resolver, and page store |
 | `drizzle/` | Postgres schema and migrations managed with Drizzle Kit |
 | `functions/` | The Chaintable functions (`value_at`, `listed_tokens`, `chain_state`), and a manifest of the platform functions they call |
 | `data/` | Token and protocol snapshots, manual token additions, and protocol id aliases |

@@ -113,6 +113,12 @@ const TREASURY_POOLS = [
   },
 ];
 
+const REAL_CHAIN_LOGOS: Record<string, string> = {
+  eth: 'image/logo/b3da0bd7b10c126e3ba2b93698dd6c4b.png',
+  base: 'image/logo/61fcd3b7e649a9f93ce103781b46b963.png',
+  arb: 'image/logo/5dd4c9b5ac55264e51a37f5465322cbc.png',
+};
+
 function rows(table: string, keys: string[]): unknown[] {
   const [space, name, chain] = table.split('.');
   if (table === 'address.address_used_chain') {
@@ -127,9 +133,133 @@ function rows(table: string, keys: string[]): unknown[] {
     }
     return [{ id: keys.find(isSlow) ?? WALLET, eth: '2019-03-05T00:00:00Z', base: '2023-08-10T00:00:00Z', arb: '1970-01-01T00:00:01Z' }];
   }
-  if (table === 'chain.chain') return CHAINS.filter((c) => keys.includes(c.id));
+  if (table === 'chain.chain') {
+    const useRealLogos = process.env.E2E_REAL_CHAIN_LOGOS === '1';
+    return CHAINS.filter((c) => keys.includes(c.id)).map((c) =>
+      useRealLogos && REAL_CHAIN_LOGOS[c.id] ? { ...c, logo_url: REAL_CHAIN_LOGOS[c.id] } : c,
+    );
+  }
   if (space === 'price') return keys.flatMap((id) => (id in (PRICES[chain] ?? {}) ? [{ id, value: PRICES[chain][id] }] : []));
   if (space === 'balance' && name === 'pool') return chain === 'eth' ? POOLS.map((p) => ({ id: p.pool_id, function_id: 'balance.parse.aave3.lending' })) : [];
+  return [];
+}
+
+const MOCK_BENCHMARKS: Record<
+  string,
+  { price: number; change24hPct: number; drift7dPct: number }
+> = {
+  ETH: { price: 3120, change24hPct: 2.84, drift7dPct: 5.2 },
+  BTC: { price: 96_200, change24hPct: 1.42, drift7dPct: 4.1 },
+  SOL: { price: 194.5, change24hPct: -1.65, drift7dPct: -2.4 },
+  AAVE: { price: 285.4, change24hPct: 4.15, drift7dPct: 8.6 },
+  LINK: { price: 21.4, change24hPct: 0.92, drift7dPct: 3.1 },
+  UNI: { price: 12.2, change24hPct: -0.78, drift7dPct: -1.5 },
+  ARB: { price: 0.82, change24hPct: 1.18, drift7dPct: 2.2 },
+};
+
+function mockCexKlines(baseSymbol: string, hourly: boolean): unknown[] {
+  const entry = MOCK_BENCHMARKS[baseSymbol.toUpperCase()];
+  if (!entry) return [];
+  const count = hourly ? 26 : 8;
+  const stepMs = hourly ? 3_600_000 : 86_400_000;
+  const totalDrift = hourly ? entry.change24hPct / 100 : entry.drift7dPct / 100;
+  const nowMs = Date.now();
+  const rowsOut: unknown[] = [];
+
+  for (let i = 0; i < count; i += 1) {
+    const progress = count > 1 ? 1 - i / (count - 1) : 1;
+    const baseRatio = 1 / (1 + totalDrift) + (1 - 1 / (1 + totalDrift)) * progress;
+    const wave = i === 0 ? 0 : Math.sin(progress * Math.PI * 2.5) * (hourly ? 0.008 : 0.018);
+    const close = Number((entry.price * (baseRatio + wave)).toFixed(4));
+    const high = Number((close * 1.014).toFixed(4));
+    const low = Number((close * 0.986).toFixed(4));
+    rowsOut.push({
+      cex_id: 'binance',
+      base_symbol: baseSymbol.toUpperCase(),
+      quote_symbol: 'USDT',
+      open_time_at: new Date(nowMs - i * stepMs).toISOString(),
+      open: close,
+      high,
+      low,
+      close,
+      volume: 125_000,
+    });
+  }
+  return rowsOut;
+}
+
+function mockTreasuryTransfers(chain: string, sql: string): unknown[] {
+  if (!sql.includes(PAGE_TREASURY_WALLET) && !sql.includes(PAGE_VAULT_WALLET)) return [];
+  const isIncoming = /WHERE\s+to_addr/i.test(sql);
+  const wallet = sql.includes(PAGE_VAULT_WALLET) ? PAGE_VAULT_WALLET : PAGE_TREASURY_WALLET;
+  const peerA = '0x999900000000000000000000000000000000a1b2';
+  const peerB = '0x888800000000000000000000000000000000c3d4';
+  const now = Date.now();
+
+  if (chain === 'eth') {
+    if (isIncoming) {
+      return [
+        {
+          id: 'tx-eth-in-1',
+          tx_id: '0x1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f801',
+          token_id: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+          symbol: 'USDC',
+          amount: '18500',
+          from_addr: peerA,
+          to_addr: wallet,
+          block_timestamp: new Date(now - 3 * 3_600_000).toISOString(),
+        },
+        {
+          id: 'tx-eth-in-2',
+          tx_id: '0x2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f802',
+          token_id: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+          symbol: 'WETH',
+          amount: '4.25',
+          from_addr: peerB,
+          to_addr: wallet,
+          block_timestamp: new Date(now - 19 * 3_600_000).toISOString(),
+        },
+      ];
+    }
+    return [
+      {
+        id: 'tx-eth-out-1',
+        tx_id: '0x3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f803',
+        token_id: '0x7fc66500c84a76ad7e9c93437bfc5ac33e2ddae9',
+        symbol: 'AAVE',
+        amount: '14',
+        from_addr: wallet,
+        to_addr: peerA,
+        block_timestamp: new Date(now - 9 * 3_600_000).toISOString(),
+      },
+      {
+        id: 'tx-eth-out-2',
+        tx_id: '0x4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f804',
+        token_id: '0x6b175474e89094c44da98b954eedeac495271d0f',
+        symbol: 'DAI',
+        amount: '6200',
+        from_addr: wallet,
+        to_addr: peerB,
+        block_timestamp: new Date(now - 38 * 3_600_000).toISOString(),
+      },
+    ];
+  }
+
+  if (chain === 'base' && isIncoming) {
+    return [
+      {
+        id: 'tx-base-in-1',
+        tx_id: '0x5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f805',
+        token_id: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',
+        symbol: 'USDC',
+        amount: '9400',
+        from_addr: peerA,
+        to_addr: wallet,
+        block_timestamp: new Date(now - 14 * 3_600_000).toISOString(),
+      },
+    ];
+  }
+
   return [];
 }
 
@@ -139,6 +269,29 @@ function query(table: string, sql = ''): unknown[] {
     if (sql.includes(PAGE_TREASURY_WALLET)) return TREASURY_POOLS;
     if (sql.includes(PAGE_VAULT_WALLET)) return [];
     return POOLS;
+  }
+  if (table.startsWith('token.token_transfer.')) {
+    return mockTreasuryTransfers(table.slice('token.token_transfer.'.length), sql);
+  }
+  if (table === 'cex.cex_pair_rate') {
+    const match = /base_symbol\s*=\s*'([A-Z0-9._-]+)'/i.exec(sql);
+    const sym = match?.[1]?.toUpperCase();
+    const entry = sym ? MOCK_BENCHMARKS[sym] : undefined;
+    if (!entry) return [];
+    return [
+      {
+        cex_id: 'binance',
+        base_symbol: sym,
+        quote_symbol: 'USDT',
+        rate: entry.price,
+        updated_at: new Date().toISOString(),
+      },
+    ];
+  }
+  if (table === 'cex.cex_pair_kline_1d' || table === 'cex.cex_pair_kline_1h') {
+    const match = /base_symbol\s*=\s*'([A-Z0-9._-]+)'/i.exec(sql);
+    const sym = match?.[1]?.toUpperCase();
+    return sym ? mockCexKlines(sym, table === 'cex.cex_pair_kline_1h') : [];
   }
   return [];
 }
@@ -213,9 +366,61 @@ createServer((req, res) => {
   let raw = '';
   req.on('data', (chunk) => { raw += chunk; });
   req.on('end', () => {
+    if (req.url === '/health') {
+      res.setHeader('Content-Type', 'application/json');
+      return res.end('{}');
+    }
+    if (req.url?.startsWith('/mock-ai/v1/chat/completions')) {
+      const body = raw ? JSON.parse(raw) : {};
+      const msgs = Array.isArray(body.messages) ? body.messages : [];
+      const lastUser = [...msgs].reverse().find((m: { role?: string }) => m.role === 'user');
+      const userText =
+        typeof lastUser?.content === 'string'
+          ? lastUser.content.slice(0, 80)
+          : 'your request';
+      const reply = `Persisted reply for: ${userText}`;
+      const id = `chatcmpl-e2e-${Date.now()}`;
+      const created = Math.floor(Date.now() / 1000);
+      const model = typeof body.model === 'string' ? body.model : 'e2e-mock-model';
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+      });
+      res.write(
+        `data: ${JSON.stringify({
+          id,
+          object: 'chat.completion.chunk',
+          created,
+          model,
+          choices: [{ index: 0, delta: { role: 'assistant', content: reply }, finish_reason: null }],
+        })}\n\n`,
+      );
+      res.write(
+        `data: ${JSON.stringify({
+          id,
+          object: 'chat.completion.chunk',
+          created,
+          model,
+          choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 },
+        })}\n\n`,
+      );
+      res.end('data: [DONE]\n\n');
+      return;
+    }
     res.setHeader('Content-Type', 'application/json');
-    if (req.url === '/health') return res.end('{}');
     const body = JSON.parse(raw);
+    if (
+      req.url === '/v1/table/row/get' &&
+      body.table_id === 'address.address_used_chain' &&
+      Array.isArray(body.pks) &&
+      body.pks.some((pk: unknown) => String(pk).toLowerCase() === '0x00000000000000000000000000000000000e5000')
+    ) {
+      res.writeHead(500);
+      res.end(JSON.stringify({ code: 500, message: 'upstream chain index unavailable' }));
+      return;
+    }
     const data = req.url === '/v1/table/row/get' ? { rows: rows(body.table_id, body.pks) }
       : req.url === '/v1/table/row/query' ? { rows: query(body.table_id, body.sql) }
         : req.url === '/v1/function/invoke' ? { success: true, error: null, result: invoke(body) }

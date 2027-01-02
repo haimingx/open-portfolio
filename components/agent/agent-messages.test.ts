@@ -15,8 +15,16 @@ const EMPTY_REGISTRY = createCardRegistry({});
 const TEST_CARD_REGISTRY = createCardRegistry({
   'wallet-summary': ({ card }) =>
     createElement('div', { 'data-card-type': 'wallet-summary' }, card.title ?? 'Wallet Summary'),
+  'holdings-list': ({ card }) =>
+    createElement('div', { 'data-card-type': 'holdings-list' }, card.title ?? 'Holdings'),
   'value-trend': ({ card }) =>
     createElement('div', { 'data-card-type': 'value-trend' }, card.title ?? 'Value Trend'),
+  'risk-alert': ({ card }) =>
+    createElement('div', { 'data-card-type': 'risk-alert' }, card.title ?? 'Risk Alert'),
+  'wallet-compare': ({ card }) =>
+    createElement('div', { 'data-card-type': 'wallet-compare' }, card.title ?? 'Wallet Compare'),
+  'page-draft': ({ card }) =>
+    createElement('div', { 'data-card-type': 'page-draft' }, card.title ?? 'Portfolio Folio'),
   'web-sources': ({ card }) =>
     createElement('div', { 'data-card-type': 'web-sources' }, card.title ?? 'Web Sources'),
 });
@@ -51,11 +59,11 @@ function renderMessages(
   );
 }
 
-describe('AgentMessages reasoning status label transitions', () => {
-  it('shows live "Thinking\\u2026" on a trailing reasoning segment while streaming and switches to "Thought" once answer text arrives or streaming ends', () => {
+describe('AgentMessages single in-place Activity Trace & DSML defense', () => {
+  it('shows live "Thinking\\u2026" inside ONE Activity Trace header while streaming and switches to "Thought" once prose arrives or streaming ends', () => {
     const userMsg = makeView('u1', 'user', [{ type: 'text', text: 'Audit my portfolio' }]);
 
-    // 1. Live streaming reasoning (trailing segment before answer or tools): collapsed by default with live indicator.
+    // 1. Live streaming reasoning: ONE collapsed Activity Trace with 6px pulse dot.
     const liveHtml = renderMessages(
       [
         userMsg,
@@ -65,15 +73,15 @@ describe('AgentMessages reasoning status label transitions', () => {
       ],
       { isStreaming: true, status: 'streaming' },
     );
-    expect(liveHtml).toContain('data-testid="agent-reasoning"');
+    expect(liveHtml.match(/data-testid="agent-activity-trace"/g) ?? []).toHaveLength(1);
     expect(liveHtml).toContain('data-streaming="true"');
-    expect(liveHtml).toContain('agent-reasoning-live');
-    expect(liveHtml).toContain('agent-tools-dot');
-    expect(liveHtml).toContain('<span>Thinking\u2026</span>');
-    expect(liveHtml).not.toContain('<span>Thought</span>');
+    expect(liveHtml).toContain('agent-trace-live');
+    expect(liveHtml).toContain('agent-step-pulse-dot');
+    expect(liveHtml).toContain('Thinking\u2026');
+    expect(liveHtml).not.toContain('data-testid="agent-stream-dot"');
     expect(liveHtml).not.toContain('<details open');
 
-    // 2. Answer text starts arriving while still streaming: reasoning flips to "Thought".
+    // 2. Answer text starts arriving while still streaming: Activity Trace settles to "Thought" and markdown gets Stage C trailing cursor.
     const answerStreamingHtml = renderMessages(
       [
         userMsg,
@@ -84,10 +92,12 @@ describe('AgentMessages reasoning status label transitions', () => {
       ],
       { isStreaming: true, status: 'streaming' },
     );
-    expect(answerStreamingHtml).toContain('<span>Thought</span>');
+    expect(answerStreamingHtml).toContain('<span class="agent-trace-label">Thought</span>');
     expect(answerStreamingHtml).not.toContain('Thinking\u2026');
-    expect(answerStreamingHtml).not.toContain('data-streaming="true"');
-    expect(answerStreamingHtml).not.toContain('agent-reasoning-live');
+    expect(answerStreamingHtml).toContain('<div class="agent-md" data-streaming="true">');
+    expect(answerStreamingHtml).not.toContain('agent-trace-live');
+    expect(answerStreamingHtml).not.toContain('data-testid="agent-stream-dot"');
+    expect(answerStreamingHtml).not.toContain('agent-step-pulse-dot');
     expect(answerStreamingHtml).not.toContain('<details open');
 
     // 3. Streaming completes with reasoning as the last segment (e.g. aborted turn): shows "Thought".
@@ -100,60 +110,110 @@ describe('AgentMessages reasoning status label transitions', () => {
       ],
       { isStreaming: false, status: 'ready' },
     );
-    expect(completedHtml).toContain('<span>Thought</span>');
+    expect(completedHtml).toContain('<span class="agent-trace-label">Thought</span>');
     expect(completedHtml).not.toContain('Thinking\u2026');
     expect(completedHtml).not.toContain('data-streaming="true"');
   });
 
-  it('handles multi-step tool calls with multiple reasoning segments cleanly without duplicate streaming indicators', () => {
-    const userMsg = makeView('u1', 'user', [{ type: 'text', text: 'Check ETH price and risks' }]);
-    const completedToolPart = {
-      type: 'tool-get_token_price',
-      toolCallId: 'tc-1',
+  it('consolidates multi-step reasoning + retries into ONE single Activity Trace header with zero top-level warning when recovered', () => {
+    const userMsg = makeView('u1', 'user', [{ type: 'text', text: 'Build ETH folio' }]);
+    const fail1 = {
+      type: 'tool-create_or_replace_portfolio_page',
+      toolCallId: 'tc-f1',
       state: 'output-available',
-      input: { query: 'ETH' },
-      output: { symbol: 'ETH', priceUsd: 2450 },
+      input: { title: 'ETH' },
+      output: { error: 'Invalid ops' },
+    } as unknown as AgentUIMessage['parts'][number];
+    const fail2 = {
+      type: 'tool-create_or_replace_portfolio_page',
+      toolCallId: 'tc-f2',
+      state: 'output-available',
+      input: { title: 'ETH' },
+      output: { error: 'Invalid block' },
+    } as unknown as AgentUIMessage['parts'][number];
+    const ok3 = {
+      type: 'tool-create_or_replace_portfolio_page',
+      toolCallId: 'tc-ok',
+      state: 'output-available',
+      input: { title: 'ETH Monitor' },
+      output: { title: 'ETH Monitor', wallets: [], blockOutline: [{ id: 't1', type: 'token-chart' }] },
     } as unknown as AgentUIMessage['parts'][number];
 
-    // Mid-stream step 2: reasoning #1 is completed ("Thought"), tool finished, reasoning #2 is live ("Thinking...").
+    // Mid-stream reasoning #2 after completed tool: still ONE single Activity Trace updating in place to "Thinking…".
     const step2LiveHtml = renderMessages(
       [
         userMsg,
         makeView('a1', 'assistant', [
-          { type: 'reasoning', text: 'First, fetch the live ETH price.' },
-          completedToolPart,
-          { type: 'reasoning', text: 'Now cross-check ETH price against collateral health.' },
+          { type: 'reasoning', text: 'First attempt.' },
+          fail1,
+          { type: 'reasoning', text: 'Fixing spec.' },
         ]),
       ],
       { isStreaming: true, status: 'streaming' },
     );
+    expect(step2LiveHtml.match(/data-testid="agent-activity-trace"/g) ?? []).toHaveLength(1);
+    expect(step2LiveHtml).toContain('<span class="agent-trace-label">Thinking\u2026</span>');
+    expect(step2LiveHtml).not.toContain('data-testid="agent-stream-dot"');
 
-    const thoughtMatches = step2LiveHtml.match(/<span>Thought<\/span>/g) ?? [];
-    const thinkingMatches = step2LiveHtml.match(/<span>Thinking\u2026<\/span>/g) ?? [];
-    expect(thoughtMatches).toHaveLength(1);
-    expect(thinkingMatches).toHaveLength(1);
-    // Active trailing reasoning suppresses the secondary "Synthesizing findings..." shimmer.
-    expect(step2LiveHtml).not.toContain('agent-synthesizing-indicator');
-
-    // Final answer arrives: both reasoning segments show "Thought".
-    const step2DoneHtml = renderMessages(
+    // Final settled turn after 2 retries + 1 success: ONE trace header "Built folio", ZERO warning badge, full chronological rail inside!
+    const settledHtml = renderMessages(
       [
         userMsg,
         makeView('a1', 'assistant', [
-          { type: 'reasoning', text: 'First, fetch the live ETH price.' },
-          completedToolPart,
-          { type: 'reasoning', text: 'Now cross-check ETH price against collateral health.' },
-          { type: 'text', text: 'ETH is $2,450 and Aave collateral stays healthy.' },
+          { type: 'reasoning', text: 'First attempt.' },
+          fail1,
+          { type: 'reasoning', text: 'Second attempt.' },
+          fail2,
+          { type: 'reasoning', text: 'Third attempt.' },
+          ok3,
+          { type: 'text', text: 'Built your live ETH Market Monitor Folio.' },
         ]),
       ],
       { isStreaming: false, status: 'ready' },
     );
-    expect(step2DoneHtml.match(/<span>Thought<\/span>/g) ?? []).toHaveLength(2);
-    expect(step2DoneHtml).not.toContain('Thinking\u2026');
-    expect(step2DoneHtml).not.toContain('data-streaming="true"');
+    expect(settledHtml.match(/data-testid="agent-activity-trace"/g) ?? []).toHaveLength(1);
+    expect(settledHtml).toContain('<span class="agent-trace-label">Built folio</span>');
+    expect(settledHtml).not.toContain('data-testid="agent-tools-warning"');
+    expect(settledHtml).toContain('agent-step-pill-retried');
+    expect(settledHtml.match(/data-testid="agent-trace-thought"/g) ?? []).toHaveLength(3);
   });
 
-  it('always renders "Thought" on earlier historical assistant messages while a newer turn streams', () => {
+  it('strips leaked DeepSeek DSML markup from assistant prose and suppresses empty DSML-only chunks', () => {
+    const userMsg = makeView('u1', 'user', [{ type: 'text', text: 'Update folio' }]);
+    const dsmlOnlyStreaming = renderMessages(
+      [
+        userMsg,
+        makeView('a1', 'assistant', [
+          {
+            type: 'text',
+            text: '< | DSML | function_calls>< | DSML | invoke name="patch_portfolio_page">< | DSML | parameter name="ops">[]</ | DSML | parameter></ | DSML | invoke></ | DSML | function_calls>',
+          },
+        ]),
+      ],
+      { isStreaming: true, status: 'streaming' },
+    );
+    expect(dsmlOnlyStreaming).not.toContain('DSML');
+    expect(dsmlOnlyStreaming).not.toContain('class="agent-md"');
+    // DSML-only chunk leaves waiting dot active rather than rendering empty Stage C prose
+    expect(dsmlOnlyStreaming).toContain('data-testid="agent-stream-dot"');
+
+    const mixedProse = renderMessages(
+      [
+        userMsg,
+        makeView('a1', 'assistant', [
+          {
+            type: 'text',
+            text: 'All set! <｜DSML｜calls><｜DSML｜invoke name="x"></｜DSML｜invoke></｜DSML｜calls>',
+          },
+        ]),
+      ],
+      { isStreaming: false, status: 'ready' },
+    );
+    expect(mixedProse).toContain('All set!');
+    expect(mixedProse).not.toContain('DSML');
+  });
+
+  it('always renders settled trace on earlier historical assistant messages while a newer turn streams', () => {
     const html = renderMessages(
       [
         makeView('u1', 'user', [{ type: 'text', text: 'Turn 1' }]),
@@ -168,8 +228,8 @@ describe('AgentMessages reasoning status label transitions', () => {
       { isStreaming: true, status: 'streaming' },
     );
 
-    expect(html.match(/<span>Thought<\/span>/g) ?? []).toHaveLength(1);
-    expect(html.match(/<span>Thinking\u2026<\/span>/g) ?? []).toHaveLength(1);
+    expect(html.match(/<span class="agent-trace-label">Thought<\/span>/g) ?? []).toHaveLength(1);
+    expect(html.match(/<span class="agent-trace-label">Thinking\u2026<\/span>/g) ?? []).toHaveLength(1);
   });
 });
 
@@ -193,7 +253,7 @@ describe('AgentMessages chronological card ordering', () => {
   const trendCard: AgentCardPart = {
     cardId: 'card-trend-1',
     cardType: 'value-trend',
-    title: '7-Day Value Trend',
+    title: 'Portfolio Value',
     payload: {},
   };
 
@@ -211,7 +271,7 @@ describe('AgentMessages chronological card ordering', () => {
     payload: {},
   };
 
-  it('renders pre-answer timeline -> data cards -> SafeMarkdown answer -> web-sources citation card', () => {
+  it('renders single Activity Trace -> data cards -> SafeMarkdown answer -> web-sources citation card', () => {
     const html = renderMessages(
       [
         makeView('u1', 'user', [{ type: 'text', text: 'Summarize 7-day trend and latest news' }]),
@@ -231,28 +291,34 @@ describe('AgentMessages chronological card ordering', () => {
       { isStreaming: false, status: 'ready', cardRegistry: TEST_CARD_REGISTRY },
     );
 
-    const reasoningIdx = html.indexOf('data-testid="agent-reasoning"');
+    const traceIdx = html.indexOf('data-testid="agent-activity-trace"');
+    const thoughtIdx = html.indexOf('data-testid="agent-trace-thought"');
     const commentaryIdx = html.indexOf('data-testid="agent-commentary"');
-    const toolsIdx = html.indexOf('data-testid="agent-tools-details"');
     const summaryCardIdx = html.indexOf('data-card-type="wallet-summary"');
     const trendCardIdx = html.indexOf('data-card-type="value-trend"');
     const answerIdx = html.indexOf('class="agent-md"');
     const sourcesCardIdx = html.indexOf('data-card-type="web-sources"');
 
-    expect(reasoningIdx).toBeGreaterThan(-1);
-    expect(commentaryIdx).toBeGreaterThan(reasoningIdx);
-    expect(toolsIdx).toBeGreaterThan(commentaryIdx);
-    expect(summaryCardIdx).toBeGreaterThan(toolsIdx);
+    expect(traceIdx).toBeGreaterThan(-1);
+    expect(thoughtIdx).toBeGreaterThan(traceIdx);
+    expect(commentaryIdx).toBeGreaterThan(thoughtIdx);
+    expect(summaryCardIdx).toBeGreaterThan(commentaryIdx);
     expect(trendCardIdx).toBeGreaterThan(summaryCardIdx);
     expect(answerIdx).toBeGreaterThan(trendCardIdx);
     expect(sourcesCardIdx).toBeGreaterThan(answerIdx);
   });
 
-  it('renders data cards above the synthesizing shimmer and defers web-sources until answer text arrives during streaming', () => {
+  it('renders data cards above the Stage A pulsing dot and transitions to Stage C trailing cursor once prose arrives', () => {
     const userMsg = makeView('u1', 'user', [{ type: 'text', text: 'Check trend and news' }]);
 
+    // 0. Immediately after submit (before assistant message exists): single Stage A pulsing dot.
+    const submittedHtml = renderMessages([userMsg], { isStreaming: false, status: 'submitted' });
+    expect(submittedHtml).toContain('data-testid="agent-stream-dot"');
+    expect(submittedHtml).toContain('aria-label="Generating response"');
+    expect(submittedHtml).not.toContain('agent-step-pulse-dot');
+
     // 1. Tools finished, cards emitted, answer text NOT started yet while streaming:
-    //    data cards render immediately above "Synthesizing findings…", while web-sources waits.
+    //    data cards render immediately above the Stage A pulsing dot, while web-sources waits.
     const preAnswerHtml = renderMessages(
       [
         userMsg,
@@ -261,16 +327,16 @@ describe('AgentMessages chronological card ordering', () => {
       { isStreaming: true, status: 'streaming', cardRegistry: TEST_CARD_REGISTRY },
     );
 
-    const toolsIdx = preAnswerHtml.indexOf('data-testid="agent-tools-details"');
+    const traceIdx = preAnswerHtml.indexOf('data-testid="agent-activity-trace"');
     const trendIdx = preAnswerHtml.indexOf('data-card-type="value-trend"');
-    const synthIdx = preAnswerHtml.indexOf('data-testid="agent-synthesizing-indicator"');
+    const waitDotIdx = preAnswerHtml.indexOf('data-testid="agent-stream-dot"');
 
-    expect(toolsIdx).toBeGreaterThan(-1);
-    expect(trendIdx).toBeGreaterThan(toolsIdx);
-    expect(synthIdx).toBeGreaterThan(trendIdx);
+    expect(traceIdx).toBeGreaterThan(-1);
+    expect(trendIdx).toBeGreaterThan(traceIdx);
+    expect(waitDotIdx).toBeGreaterThan(trendIdx);
     expect(preAnswerHtml).not.toContain('data-card-type="web-sources"');
 
-    // 2. First answer text chunk arrives while still streaming -> web-sources appears below prose.
+    // 2. First answer text chunk arrives while still streaming -> Stage A dot clears, Stage C trailing cursor attaches, web-sources appears below prose.
     const streamingAnswerHtml = renderMessages(
       [
         userMsg,
@@ -284,7 +350,8 @@ describe('AgentMessages chronological card ordering', () => {
       { isStreaming: true, status: 'streaming', cardRegistry: TEST_CARD_REGISTRY },
     );
 
-    expect(streamingAnswerHtml).not.toContain('data-testid="agent-synthesizing-indicator"');
+    expect(streamingAnswerHtml).not.toContain('data-testid="agent-stream-dot"');
+    expect(streamingAnswerHtml).toContain('<div class="agent-md" data-streaming="true">');
     expect(streamingAnswerHtml.indexOf('data-card-type="value-trend"')).toBeLessThan(
       streamingAnswerHtml.indexOf('class="agent-md"'),
     );
@@ -315,5 +382,73 @@ describe('AgentMessages chronological card ordering', () => {
     );
 
     expect(html.match(/data-card-type="web-sources"/g) ?? []).toHaveLength(1);
+  });
+
+  it('suppresses intermediate portfolio-data cards on Folio build/edit turns while keeping Folio, web-sources, and Activity Trace', () => {
+    const holdingsCard: AgentCardPart = {
+      cardId: 'card-holdings-1',
+      cardType: 'holdings-list',
+      title: 'Holdings',
+      payload: {},
+    };
+    const riskCard: AgentCardPart = {
+      cardId: 'card-risk-1',
+      cardType: 'risk-alert',
+      title: 'DeFi Risk',
+      payload: {},
+    };
+    const compareCard: AgentCardPart = {
+      cardId: 'card-compare-1',
+      cardType: 'wallet-compare',
+      title: 'Compare',
+      payload: {},
+    };
+    const folioCard: AgentCardPart = {
+      cardId: 'card-folio-1',
+      cardType: 'page-draft',
+      title: 'Core Treasury Folio',
+      payload: { pageId: 'p1', slug: 'abc123def456', revision: 1 },
+    };
+
+    const folioTurnHtml = renderMessages(
+      [
+        makeView('u1', 'user', [{ type: 'text', text: 'Build a Folio for vitalik.eth' }]),
+        makeView(
+          'a1',
+          'assistant',
+          [toolPart, webToolPart, { type: 'text', text: 'Built your Folio.' }],
+          [summaryCard, holdingsCard, trendCard, riskCard, compareCard, folioCard, webSourcesCard],
+        ),
+      ],
+      { isStreaming: false, status: 'ready', cardRegistry: TEST_CARD_REGISTRY },
+    );
+
+    expect(folioTurnHtml).toContain('data-card-type="page-draft"');
+    expect(folioTurnHtml).toContain('data-card-type="web-sources"');
+    expect(folioTurnHtml).toContain('data-testid="agent-activity-trace"');
+    expect(folioTurnHtml).not.toContain('data-card-type="wallet-summary"');
+    expect(folioTurnHtml).not.toContain('data-card-type="holdings-list"');
+    expect(folioTurnHtml).not.toContain('data-card-type="value-trend"');
+    expect(folioTurnHtml).not.toContain('data-card-type="risk-alert"');
+    expect(folioTurnHtml).not.toContain('data-card-type="wallet-compare"');
+
+    // Normal Q&A turns without a page-draft card preserve every data card unchanged.
+    const qaTurnHtml = renderMessages(
+      [
+        makeView('u1', 'user', [{ type: 'text', text: 'Inspect vitalik.eth' }]),
+        makeView(
+          'a1',
+          'assistant',
+          [toolPart, { type: 'text', text: 'Summary below.' }],
+          [summaryCard, holdingsCard, trendCard, riskCard],
+        ),
+      ],
+      { isStreaming: false, status: 'ready', cardRegistry: TEST_CARD_REGISTRY },
+    );
+
+    expect(qaTurnHtml).toContain('data-card-type="wallet-summary"');
+    expect(qaTurnHtml).toContain('data-card-type="holdings-list"');
+    expect(qaTurnHtml).toContain('data-card-type="value-trend"');
+    expect(qaTurnHtml).toContain('data-card-type="risk-alert"');
   });
 });

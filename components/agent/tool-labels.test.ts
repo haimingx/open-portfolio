@@ -399,4 +399,99 @@ describe('agent tool labels and card deduplication', () => {
       }
     }
   });
+
+  it('formats folio builder & studio tool labels cleanly and collapses same-pageId page-draft cards to latest revision', () => {
+    const createStreaming = formatToolStep({
+      id: 'pb-1',
+      name: 'create_or_replace_portfolio_page',
+      state: 'input-streaming',
+      input: { title: 'Par' },
+    });
+    expect(createStreaming.status).toBe('running');
+    expect(createStreaming.runningLabel).toBe('Drafting folio…');
+
+    const createDone = formatToolStep({
+      id: 'pb-2',
+      name: 'create_or_replace_portfolio_page',
+      state: 'output-available',
+      input: { templateId: 'executive-overview', title: 'Q1 Treasury Brief' },
+      output: {
+        title: 'Q1 Treasury Brief',
+        wallets: [{ id: 'w1' }, { id: 'w2' }],
+        blockOutline: [{ id: 'b1' }, { id: 'b2' }, { id: 'b3' }],
+      },
+    });
+    expect(createDone.kind).toBe('data');
+    expect(createDone.triggerDoneLabel).toBe('Built folio');
+    expect(createDone.railTitle).toBe('Q1 Treasury Brief');
+    expect(createDone.railDetail).toBe('2 wallets · 3 blocks');
+
+    const patchDone = formatToolStep({
+      id: 'pb-3',
+      name: 'patch_portfolio_page',
+      state: 'output-available',
+      input: { ops: [{ op: 'set_meta', title: 'Q2 Brief' }, { op: 'remove_block', blockId: 'b3' }] },
+      output: { title: 'Q2 Brief', revision: 4 },
+    });
+    expect(patchDone.kind).toBe('data');
+    expect(patchDone.triggerDoneLabel).toBe('Updated folio');
+    expect(patchDone.railTitle).toBe('Updated Q2 Brief');
+    expect(patchDone.railDetail).toBe('2 changes · rev 4');
+
+    const studioOpen = formatToolStep({
+      id: 'pb-4',
+      name: 'ui_open_page_studio',
+      state: 'output-available',
+      input: { pageId: 'p1', action: 'open' },
+    });
+    expect(studioOpen.kind).toBe('action');
+    expect(studioOpen.triggerDoneLabel).toBe('Opened folio');
+    expect(studioOpen.railDetail).toBe('Inline folio preview');
+
+    const studioClose = formatToolStep({
+      id: 'pb-5',
+      name: 'ui_open_page_studio',
+      state: 'output-available',
+      input: { pageId: 'p1', action: 'close' },
+    });
+    expect(studioClose.triggerDoneLabel).toBe('Hid folio preview');
+
+    for (const step of [createStreaming, createDone, patchDone, studioOpen, studioClose]) {
+      for (const text of [
+        step.runningLabel,
+        step.doneLabel,
+        step.triggerDoneLabel,
+        step.railTitle,
+        step.railDetail ?? '',
+      ]) {
+        expect(text).not.toMatch(/create_or_replace|patch_portfolio|ui_open_page_studio|output-available/);
+      }
+    }
+
+    // Multiple page-draft cards for the same pageId collapse cleanly to the latest revision even when title changes
+    const dedupedDrafts = dedupeCards([
+      {
+        cardId: 'pd-1',
+        cardType: 'page-draft',
+        title: 'Initial Title',
+        payload: { pageId: 'page-1', revision: 1, title: 'Initial Title' },
+      },
+      {
+        cardId: 'pd-other',
+        cardType: 'page-draft',
+        title: 'Second Page',
+        payload: { pageId: 'page-2', revision: 1, title: 'Second Page' },
+      },
+      {
+        cardId: 'pd-2',
+        cardType: 'page-draft',
+        title: 'Renamed Title v2',
+        payload: { pageId: 'page-1', revision: 2, title: 'Renamed Title v2' },
+      },
+    ]);
+    expect(dedupedDrafts).toHaveLength(2);
+    expect(dedupedDrafts[0].cardId).toBe('pd-2');
+    expect(dedupedDrafts[0].title).toBe('Renamed Title v2');
+    expect(dedupedDrafts[1].cardId).toBe('pd-other');
+  });
 });
