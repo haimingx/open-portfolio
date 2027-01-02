@@ -8182,6 +8182,9 @@
  "pepecoin": [
   "eth"
  ],
+ "pepenode": [
+  "eth"
+ ],
  "peppercoin": [
   "chiliz"
  ],
@@ -9438,6 +9441,9 @@
   "sonic",
   "stable",
   "xlayer"
+ ],
+ "scrooge": [
+  "hood"
  ],
  "scrub": [
   "arb",
@@ -11865,6 +11871,9 @@
  ],
  "vibestarter": [
   "base"
+ ],
+ "victoriavr": [
+  "eth"
  ],
  "vimworld": [
   "bsc"
