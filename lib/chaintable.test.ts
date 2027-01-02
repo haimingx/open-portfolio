@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
+import pkg from '../package.json';
+import { buildChaintableClientHeaders as buildHeadersDirect } from './chaintable-headers';
 import {
+  buildChaintableClientHeaders,
   ChaintableError,
   getCexDailyKlines,
   getCexHourlyKlines,
@@ -56,18 +59,36 @@ describe('chaintable client', () => {
     expect(headersOf(0).has('Authorization')).toBe(false);
   });
 
-  it('sets the User-Agent', async () => {
+  it('sets the User-Agent and OpenPortfolio replica/version headers', async () => {
+    vi.stubEnv('VERCEL_ENV', 'production');
+    vi.stubEnv('VERCEL_GIT_COMMIT_SHA', '61a55acc233b1389e6da672b3d4f65cd44f027ef');
+    vi.stubEnv('VERCEL_DEPLOYMENT_ID', 'dpl_9xYz1234AbCdEfGh');
+    vi.stubEnv('CHAINTABLE_CLIENT_ID', '');
+    vi.stubEnv('CHAINTABLE_API_KEY', 'secret-key');
     replies(ok({ rows: [] }));
     await rowQuery('balance.pool_balance.eth', 'SELECT * FROM balance.pool_balance.eth LIMIT 1');
-    expect(headersOf(0).get('User-Agent')).toMatch(/^open-portfolio\//);
+
+    const sent = headersOf(0);
+    expect(sent.get('User-Agent')).toBe(`open-portfolio/${pkg.version} (production; 61a55ac; dpl_9xYz1234AbCdEfGh)`);
+    expect(sent.get('X-OpenPortfolio-Version')).toBe(`${pkg.version}+61a55ac`);
+    expect(sent.get('X-OpenPortfolio-Replica')).toBe('dpl_9xYz1234AbCdEfGh');
+    expect(sent.get('X-OpenPortfolio-Env')).toBe('production');
+    expect(sent.get('API-Key')).toBe('secret-key');
+    expect(sent.get('Content-Type')).toBe('application/json');
+    expect(sent.has('Authorization')).toBe(false);
   });
 
-  it.each([40200, 40201])('retries anonymously on 403 %i', async (code) => {
+  it.each([40200, 40201])('retries anonymously on 403 %i while keeping client headers', async (code) => {
     vi.stubEnv('CHAINTABLE_API_KEY', 'k');
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    vi.stubEnv('CHAINTABLE_CLIENT_ID', 'preview-replica');
     replies(fail(403, code), ok({ rows: [{ id: 'a' }] }));
     expect(await rowGet('token.token.eth', ['a'])).toEqual([{ id: 'a' }]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(headersOf(1).has('API-Key')).toBe(false);
+    expect(headersOf(1).has('Authorization')).toBe(false);
+    expect(headersOf(1).get('X-OpenPortfolio-Replica')).toBe('preview-replica');
+    expect(headersOf(1).get('X-OpenPortfolio-Env')).toBe('preview');
   });
 
   it('does not retry anonymously on 403 40140', async () => {
@@ -326,5 +347,152 @@ describe('chaintable client', () => {
     expect(hourly).toHaveLength(2);
     expect(hourly[0].openTimeAt).toBe('2026-12-31T15:00:00Z');
     expect(hourly[1].openTimeAt).toBe('2026-12-31T14:00:00Z');
+  });
+});
+
+describe('buildChaintableClientHeaders', () => {
+  it('re-exports the pure header builder from chaintable.ts', () => {
+    expect(buildChaintableClientHeaders).toBe(buildHeadersDirect);
+  });
+
+  it('builds production headers with Vercel env, short commit SHA, and deployment ID', () => {
+    const headers = buildChaintableClientHeaders({
+      VERCEL_ENV: 'production',
+      VERCEL_GIT_COMMIT_SHA: 'A1B2C3D4E5F60718293A4B5C6D7E8F9012345678',
+      VERCEL_DEPLOYMENT_ID: 'dpl_9xYz1234AbCdEfGh',
+      VERCEL_PROJECT_PRODUCTION_URL: 'portfolio.example.com',
+      VERCEL_URL: 'portfolio-git-main.vercel.app',
+    });
+
+    expect(headers).toEqual({
+      'User-Agent': `open-portfolio/${pkg.version} (production; a1b2c3d; dpl_9xYz1234AbCdEfGh)`,
+      'X-OpenPortfolio-Version': `${pkg.version}+a1b2c3d`,
+      'X-OpenPortfolio-Replica': 'dpl_9xYz1234AbCdEfGh',
+      'X-OpenPortfolio-Env': 'production',
+    });
+  });
+
+  it('builds preview headers and local development fallback cleanly', () => {
+    const preview = buildChaintableClientHeaders({
+      VERCEL_ENV: 'preview',
+      GIT_COMMIT_SHA: 'f00ba1234567890',
+      VERCEL_URL: 'open-portfolio-git-feat.vercel.app',
+    });
+    expect(preview).toEqual({
+      'User-Agent': `open-portfolio/${pkg.version} (preview; f00ba12; open-portfolio-git-feat.vercel.app)`,
+      'X-OpenPortfolio-Version': `${pkg.version}+f00ba12`,
+      'X-OpenPortfolio-Replica': 'open-portfolio-git-feat.vercel.app',
+      'X-OpenPortfolio-Env': 'preview',
+    });
+
+    const local = buildChaintableClientHeaders({});
+    expect(local).toEqual({
+      'User-Agent': `open-portfolio/${pkg.version} (development; local)`,
+      'X-OpenPortfolio-Version': pkg.version,
+      'X-OpenPortfolio-Replica': 'local',
+      'X-OpenPortfolio-Env': 'development',
+    });
+
+    const nodeOnly = buildChaintableClientHeaders({ NODE_ENV: 'production' });
+    expect(nodeOnly['X-OpenPortfolio-Env']).toBe('production');
+    expect(nodeOnly['User-Agent']).toBe(`open-portfolio/${pkg.version} (production; local)`);
+  });
+
+  it('prefers explicit CHAINTABLE_CLIENT_ID override over Vercel identifiers', () => {
+    const headers = buildChaintableClientHeaders({
+      CHAINTABLE_CLIENT_ID: 'acme-fork-eu1',
+      VERCEL_ENV: 'production',
+      VERCEL_GIT_COMMIT_SHA: '1234567890abcdef1234567890abcdef12345678',
+      VERCEL_DEPLOYMENT_ID: 'dpl_should_not_win',
+      VERCEL_PROJECT_PRODUCTION_URL: 'fork.acme.example',
+      VERCEL_URL: 'fork-preview.vercel.app',
+    });
+
+    expect(headers).toEqual({
+      'User-Agent': `open-portfolio/${pkg.version} (production; 1234567; acme-fork-eu1)`,
+      'X-OpenPortfolio-Version': `${pkg.version}+1234567`,
+      'X-OpenPortfolio-Replica': 'acme-fork-eu1',
+      'X-OpenPortfolio-Env': 'production',
+    });
+
+    // Empty after sanitization falls through to the next replica identifier.
+    const fallback = buildChaintableClientHeaders({
+      CHAINTABLE_CLIENT_ID: ' \r\n;() ',
+      VERCEL_DEPLOYMENT_ID: 'dpl_fallback99',
+    });
+    expect(fallback['X-OpenPortfolio-Replica']).toBe('dpl_fallback99');
+  });
+
+  it('extracts hostnames from VERCEL_PROJECT_PRODUCTION_URL and VERCEL_URL with fallback', () => {
+    const prodHost = buildChaintableClientHeaders({
+      VERCEL_ENV: 'production',
+      VERCEL_PROJECT_PRODUCTION_URL: 'https://user:secret@Fork.Example.com:8443/wallet/demo?tab=story#top',
+      VERCEL_URL: 'ignored-preview.vercel.app',
+    });
+    expect(prodHost['X-OpenPortfolio-Replica']).toBe('fork.example.com');
+    expect(prodHost['User-Agent']).toBe(`open-portfolio/${pkg.version} (production; fork.example.com)`);
+
+    const bareHostWithPath = buildChaintableClientHeaders({
+      VERCEL_URL: 'preview-abc.vercel.app/api/health?ok=1',
+    });
+    expect(bareHostWithPath['X-OpenPortfolio-Replica']).toBe('preview-abc.vercel.app');
+
+    const invalidProdUrlFallsBack = buildChaintableClientHeaders({
+      VERCEL_PROJECT_PRODUCTION_URL: ':::invalid-url:::',
+      VERCEL_URL: 'https://fallback-preview.vercel.app/path',
+    });
+    expect(invalidProdUrlFallsBack['X-OpenPortfolio-Replica']).toBe('fallback-preview.vercel.app');
+  });
+
+  it('sanitizes CRLF, comment delimiters, whitespace, non-ASCII, and overlong tokens', () => {
+    const longId = `fork-${'a'.repeat(80)}`;
+    const injected = buildChaintableClientHeaders({
+      VERCEL_ENV: 'prod\r\nX-Injected: true; (evil)\\ \u4e2d\u6587',
+      VERCEL_GIT_COMMIT_SHA: '1234567\r\nX-Evil: 1',
+      CHAINTABLE_CLIENT_ID: `${longId}\r\nX-Bad: 1; (comment)\\ \t\u00e9`,
+    });
+
+    expect(injected['X-OpenPortfolio-Env']).toBe('prodX-Injectedtrueevil');
+    expect(injected['X-OpenPortfolio-Version']).toBe(pkg.version);
+    expect(injected['X-OpenPortfolio-Replica']).toBe(longId.slice(0, 64));
+    expect(injected['X-OpenPortfolio-Replica']).toHaveLength(64);
+
+    for (const value of Object.values(injected)) {
+      expect(value).not.toMatch(/[\r\n\t\0]/);
+      expect(value).toMatch(/^[\x20-\x7e]+$/);
+    }
+    // User-Agent has exactly one parenthesized comment with safe tokens.
+    expect(injected['User-Agent']).toBe(
+      `open-portfolio/${pkg.version} (prodX-Injectedtrueevil; ${longId.slice(0, 64)})`,
+    );
+
+    // Embedded CRLF inside VERCEL_URL is rejected instead of poisoning the host token.
+    const badUrl = buildChaintableClientHeaders({
+      VERCEL_URL: 'https://preview.example.com\r\nX-Evil:1',
+    });
+    expect(badUrl['X-OpenPortfolio-Replica']).toBe('local');
+    expect(badUrl['User-Agent']).toBe(`open-portfolio/${pkg.version} (development; local)`);
+
+    // Malformed commit SHAs (too short or non-hex) are omitted cleanly.
+    const badSha = buildChaintableClientHeaders({
+      VERCEL_GIT_COMMIT_SHA: 'abc123',
+      GIT_COMMIT_SHA: 'zzzzzzz',
+    });
+    expect(badSha['X-OpenPortfolio-Version']).toBe(pkg.version);
+    expect(badSha['User-Agent']).toBe(`open-portfolio/${pkg.version} (development; local)`);
+  });
+
+  it('never emits Authorization or credential headers on its own', () => {
+    const headers = buildChaintableClientHeaders({
+      CHAINTABLE_API_KEY: 'super-secret-key',
+      VERCEL_ENV: 'production',
+    });
+    expect(Object.keys(headers).sort()).toEqual([
+      'User-Agent',
+      'X-OpenPortfolio-Env',
+      'X-OpenPortfolio-Replica',
+      'X-OpenPortfolio-Version',
+    ]);
+    expect(JSON.stringify(headers)).not.toContain('super-secret-key');
   });
 });
