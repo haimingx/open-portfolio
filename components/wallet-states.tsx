@@ -1,11 +1,20 @@
-
 import { DEPLOY_URL } from '@/lib/site';
+import { StatusPage } from './status-page';
 
 export function RateLimited() {
   return (
-    <main className="state">
-      <h3>Too many requests right now</h3>
-      <p>Try again in 30 seconds, or <a href={DEPLOY_URL}>deploy your own copy</a> with an API key.</p>
-    </main>
+    <StatusPage
+      eyebrow="RATE LIMITED"
+      title="Too many requests right now"
+      description="Upstream chain data is briefly rate-limited. Wait 30 seconds and refresh, or check another address below."
+      primaryHref="/"
+      primaryLabel="Back to Home"
+      showAddressLookup
+      footerNote={
+        <>
+          Need higher throughput? <a href={DEPLOY_URL}>Deploy your own copy</a> with your own API key.
+        </>
+      }
+    />
   );
 }

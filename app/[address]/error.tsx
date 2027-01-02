@@ -1,10 +1,15 @@
 'use client';
 
+import { StatusPage } from '@/components/status-page';
+
 export default function WalletError({ reset }: { error: Error; reset: () => void }) {
   return (
-    <main className="state">
-      <h3>Chain data could not be loaded.</h3>
-      <p><button className="text-btn" onClick={() => reset()}>Try again</button></p>
-    </main>
+    <StatusPage
+      eyebrow="DATA UNAVAILABLE"
+      title="Chain data could not be loaded"
+      description="Live balances could not be fetched from upstream chain indexes right now. Try again in a moment, or inspect another wallet below."
+      onRetry={reset}
+      showAddressLookup
+    />
   );
 }
