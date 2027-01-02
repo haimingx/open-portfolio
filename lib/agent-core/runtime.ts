@@ -7,7 +7,7 @@ import {
   type ModelMessage,
   type UIMessageChunk,
 } from 'ai';
-import type { ModelRegistry } from './model-registry';
+import type { ModelRegistry, ModelSpec } from './model-registry';
 import { SessionAccessError, type SessionStore } from './session-store';
 import { compileTools, type AgentTool, type ToolContext } from './tool-registry';
 import type {
@@ -133,6 +133,8 @@ export interface AgentRuntimeConfig<TPageCtx = unknown, TServices = Record<strin
   frequencyPenalty?: number;
   presencePenalty?: number;
   maxOutputTokens?: number;
+  /** Higher output token budget applied when the resolved model has active reasoning (reasoning tokens count toward max_tokens). */
+  reasoningMaxOutputTokens?: number;
   hooks?: LifecycleHooks<TPageCtx>;
   generateFollowups?: (
     ctx: FollowupGeneratorContext<TPageCtx>,
@@ -376,6 +378,13 @@ function toStoredParts(parts: readonly AgentUIMessage['parts'][number][]): Store
   return stored;
 }
 
+function isModelReasoningActive(spec: ModelSpec): boolean {
+  if (spec.reasoningEffort !== undefined) {
+    return spec.reasoningEffort !== 'none';
+  }
+  return Boolean(spec.capabilities.reasoning);
+}
+
 export function createAgentRuntime<TPageCtx = unknown, TServices = Record<string, never>>(
   config: AgentRuntimeConfig<TPageCtx, TServices>,
 ): AgentRuntime<TPageCtx> {
@@ -393,10 +402,20 @@ export function createAgentRuntime<TPageCtx = unknown, TServices = Record<string
     frequencyPenalty,
     presencePenalty,
     maxOutputTokens,
+    reasoningMaxOutputTokens,
     generateFollowups,
     generateTitle,
     generateId = randomUUID,
   } = config;
+
+  const resolveMaxOutputTokens = (spec: ModelSpec): number | undefined => {
+    if (isModelReasoningActive(spec) && reasoningMaxOutputTokens !== undefined) {
+      return maxOutputTokens !== undefined
+        ? Math.max(maxOutputTokens, reasoningMaxOutputTokens)
+        : reasoningMaxOutputTokens;
+    }
+    return maxOutputTokens;
+  };
 
   const runTurn = async (input: AgentTurnInput<TPageCtx>): Promise<AgentTurnExecution> => {
     // 1. Validate message before touching session storage (lazy session creation).
@@ -521,6 +540,7 @@ export function createAgentRuntime<TPageCtx = unknown, TServices = Record<string
         });
 
         let stepCounter = 0;
+        const effectiveMaxOutputTokens = resolveMaxOutputTokens(resolvedModel);
         const result = streamText({
           model: resolvedModel.model,
           system: systemPrompt,
@@ -531,7 +551,13 @@ export function createAgentRuntime<TPageCtx = unknown, TServices = Record<string
           ...(temperature !== undefined ? { temperature } : {}),
           ...(frequencyPenalty !== undefined ? { frequencyPenalty } : {}),
           ...(presencePenalty !== undefined ? { presencePenalty } : {}),
-          ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+          ...(effectiveMaxOutputTokens !== undefined
+            ? { maxOutputTokens: effectiveMaxOutputTokens }
+            : {}),
+          // Forward reasoning effort only when configured so non-reasoning OpenAI-compatible models never receive reasoning_effort.
+          ...(resolvedModel.reasoningEffort !== undefined
+            ? { reasoning: resolvedModel.reasoningEffort }
+            : {}),
           prepareStep: async ({ stepNumber }) => {
             const override = await hooks.prepareStep?.({
               sessionId: session.id,
@@ -542,10 +568,25 @@ export function createAgentRuntime<TPageCtx = unknown, TServices = Record<string
             // Reserve the final step strictly for text synthesis so multi-step runs never end on tool calls with empty prose.
             const isFinalSynthesisStep = maxSteps > 1 && stepNumber >= maxSteps - 1;
             if (!override && !isFinalSynthesisStep) return undefined;
+            const stepModelSpec =
+              override?.model !== undefined
+                ? modelRegistry.resolve(override.model)
+                : undefined;
+            const stepMaxOutputTokens =
+              stepModelSpec !== undefined ? resolveMaxOutputTokens(stepModelSpec) : undefined;
+            const stepReasoning =
+              stepModelSpec !== undefined
+                ? stepModelSpec.reasoningEffort ??
+                  (resolvedModel.reasoningEffort !== undefined
+                    ? ('provider-default' as const)
+                    : undefined)
+                : undefined;
             return {
-              ...(override?.model !== undefined
-                ? { model: modelRegistry.resolve(override.model).model }
+              ...(stepModelSpec !== undefined ? { model: stepModelSpec.model } : {}),
+              ...(stepMaxOutputTokens !== undefined
+                ? { maxOutputTokens: stepMaxOutputTokens }
                 : {}),
+              ...(stepReasoning !== undefined ? { reasoning: stepReasoning } : {}),
               ...(isFinalSynthesisStep
                 ? { activeTools: [] }
                 : override?.activeTools !== undefined

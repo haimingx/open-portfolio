@@ -6,6 +6,15 @@ export type Actor =
 
 export type ModelSlot = 'default' | 'fast' | 'reasoning';
 
+export type ReasoningEffort =
+  | 'none'
+  | 'minimal'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh'
+  | 'max';
+
 export interface AgentCardPart<TPayload = unknown> {
   cardId: string;
   cardType: string;

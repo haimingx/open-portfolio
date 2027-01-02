@@ -640,6 +640,182 @@ describe('createAgentRuntime', () => {
     expect(mockModel.doStreamCalls[0].frequencyPenalty).toBe(0.25);
     expect(mockModel.doStreamCalls[0].presencePenalty).toBe(0.15);
     expect(mockModel.doStreamCalls[0].maxOutputTokens).toBe(1500);
+    expect(mockModel.doStreamCalls[0].reasoning).toBeUndefined();
+  });
+
+  it('passes reasoningEffort to streamText only when defined and lifts maxOutputTokens to reasoningMaxOutputTokens when reasoning is active', async () => {
+    const makeOkModel = (id: string) =>
+      new MockLanguageModelV4({
+        provider: 'mock',
+        modelId: id,
+        doStream: async () =>
+          makeStream([
+            { type: 'stream-start', warnings: [] },
+            { type: 'text-start', id: 't1' },
+            { type: 'text-delta', id: 't1', delta: 'Done.' },
+            { type: 'text-end', id: 't1' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'stop' },
+              usage: MOCK_USAGE,
+            },
+          ]),
+      });
+
+    const standardModel = makeOkModel('standard');
+    const reasoningHighModel = makeOkModel('reasoning-high');
+    const reasoningNoneModel = makeOkModel('reasoning-none');
+    const capableOnlyModel = makeOkModel('capable-only');
+
+    const registry = createModelRegistry([
+      {
+        id: 'standard',
+        provider: 'mock',
+        model: standardModel,
+        capabilities: { structuredOutput: true },
+      },
+      {
+        id: 'reasoning-high',
+        provider: 'mock',
+        model: reasoningHighModel,
+        capabilities: { structuredOutput: true, reasoning: true },
+        reasoningEffort: 'high',
+      },
+      {
+        id: 'reasoning-none',
+        provider: 'mock',
+        model: reasoningNoneModel,
+        capabilities: { structuredOutput: true, reasoning: false },
+        reasoningEffort: 'none',
+      },
+      {
+        id: 'capable-only',
+        provider: 'mock',
+        model: capableOnlyModel,
+        capabilities: { structuredOutput: true, reasoning: true },
+      },
+    ]);
+
+    const runtime = createAgentRuntime({
+      modelRegistry: registry,
+      sessionStore: new InMemorySessionStore(),
+      staticSystem: 'Test.',
+      maxOutputTokens: 2400,
+      reasoningMaxOutputTokens: 4096,
+    });
+
+    const actor: Actor = { kind: 'anonymous', anonId: 'anon-reasoning-budget' };
+
+    for (const modelId of ['standard', 'reasoning-high', 'reasoning-none', 'capable-only']) {
+      const turn = await runtime.runTurn({ actor, model: modelId, message: `Run ${modelId}` });
+      await collectChunks(turn.stream);
+      await turn.done;
+    }
+
+    // Standard non-reasoning model: omits reasoning and keeps 2400 budget.
+    expect(standardModel.doStreamCalls[0].reasoning).toBeUndefined();
+    expect(standardModel.doStreamCalls[0].maxOutputTokens).toBe(2400);
+
+    // Active reasoningEffort ("high"): forwards reasoning and lifts budget to 4096.
+    expect(reasoningHighModel.doStreamCalls[0].reasoning).toBe('high');
+    expect(reasoningHighModel.doStreamCalls[0].maxOutputTokens).toBe(4096);
+
+    // Explicitly disabled reasoningEffort ("none"): forwards "none" and keeps 2400 budget.
+    expect(reasoningNoneModel.doStreamCalls[0].reasoning).toBe('none');
+    expect(reasoningNoneModel.doStreamCalls[0].maxOutputTokens).toBe(2400);
+
+    // Reasoning-capable model without reasoningEffort: omits reasoning and lifts budget to 4096.
+    expect(capableOnlyModel.doStreamCalls[0].reasoning).toBeUndefined();
+    expect(capableOnlyModel.doStreamCalls[0].maxOutputTokens).toBe(4096);
+  });
+
+  it('recomputes reasoning and maxOutputTokens cleanly when prepareStep switches models', async () => {
+    const store = new InMemorySessionStore();
+    const reasoningModel = new MockLanguageModelV4({
+      provider: 'mock',
+      modelId: 'step-reasoner',
+      doStream: async () =>
+        makeStream([
+          { type: 'stream-start', warnings: [] },
+          {
+            type: 'tool-call',
+            toolCallId: 'tc-step',
+            toolName: 'ping',
+            input: JSON.stringify({}),
+          },
+          {
+            type: 'finish',
+            finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+            usage: MOCK_USAGE,
+          },
+        ]),
+    });
+    const fastModel = new MockLanguageModelV4({
+      provider: 'mock',
+      modelId: 'step-fast',
+      doStream: async () =>
+        makeStream([
+          { type: 'stream-start', warnings: [] },
+          { type: 'text-start', id: 't1' },
+          { type: 'text-delta', id: 't1', delta: 'Fast summary.' },
+          { type: 'text-end', id: 't1' },
+          {
+            type: 'finish',
+            finishReason: { unified: 'stop', raw: 'stop' },
+            usage: MOCK_USAGE,
+          },
+        ]),
+    });
+
+    const pingTool = defineServerTool({
+      name: 'ping',
+      description: 'Ping',
+      inputSchema: z.object({}),
+      execute: async () => ({ llmView: { ok: true } }),
+    });
+
+    const runtime = createAgentRuntime({
+      modelRegistry: createModelRegistry({
+        models: [
+          {
+            id: 'step-reasoner',
+            provider: 'mock',
+            model: reasoningModel,
+            capabilities: { reasoning: true },
+            reasoningEffort: 'high',
+          },
+          {
+            id: 'step-fast',
+            provider: 'mock',
+            model: fastModel,
+            capabilities: { structuredOutput: true },
+          },
+        ],
+        slots: { default: 'step-reasoner', fast: 'step-fast' },
+      }),
+      sessionStore: store,
+      staticSystem: 'Test.',
+      tools: [pingTool],
+      maxSteps: 3,
+      maxOutputTokens: 2400,
+      reasoningMaxOutputTokens: 4096,
+      hooks: {
+        prepareStep: ({ stepNumber }) => (stepNumber === 1 ? { model: 'fast' } : undefined),
+      },
+    });
+
+    const turn = await runtime.runTurn({
+      actor: { kind: 'anonymous', anonId: 'anon-step-switch' },
+      message: 'Run step switch',
+    });
+    await collectChunks(turn.stream);
+    await turn.done;
+
+    expect(reasoningModel.doStreamCalls[0].reasoning).toBe('high');
+    expect(reasoningModel.doStreamCalls[0].maxOutputTokens).toBe(4096);
+    // Switching to non-reasoning fast slot resets reasoning to provider-default and lowers budget to 2400.
+    expect(fastModel.doStreamCalls[0].reasoning).toBe('provider-default');
+    expect(fastModel.doStreamCalls[0].maxOutputTokens).toBe(2400);
   });
 
   it('routes toUIMessageStream errors through hooks.onError once and surfaces safe formatted text instead of generic An error occurred.', async () => {

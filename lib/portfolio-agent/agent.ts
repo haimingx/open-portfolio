@@ -35,6 +35,9 @@ export function isPortfolioAgentEnabled(
   return isAiProviderConfigured(env);
 }
 
+export const DEFAULT_MAX_OUTPUT_TOKENS = 2400;
+export const DEFAULT_REASONING_MAX_OUTPUT_TOKENS = 4096;
+
 export interface PortfolioAgentRuntimeOptions {
   modelRegistry?: ModelRegistry;
   sessionStore?: SessionStore;
@@ -45,6 +48,7 @@ export interface PortfolioAgentRuntimeOptions {
   frequencyPenalty?: number;
   presencePenalty?: number;
   maxOutputTokens?: number;
+  reasoningMaxOutputTokens?: number;
   now?: () => Date;
 }
 
@@ -71,7 +75,10 @@ export function createPortfolioAgentRuntime(
     temperature: options.temperature ?? 0.45,
     frequencyPenalty: options.frequencyPenalty ?? 0.25,
     presencePenalty: options.presencePenalty ?? 0.15,
-    maxOutputTokens: options.maxOutputTokens ?? 2400,
+    maxOutputTokens: options.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+    reasoningMaxOutputTokens:
+      options.reasoningMaxOutputTokens ??
+      (options.maxOutputTokens === undefined ? DEFAULT_REASONING_MAX_OUTPUT_TOKENS : undefined),
     generateTitle: ({ userText }) => deriveSessionTitle(userText),
     hooks: {
       // Keep staticSystem invariant for prefix caching while placing the trusted UTC date outside <page_context>.
