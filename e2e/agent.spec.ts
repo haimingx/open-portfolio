@@ -784,11 +784,14 @@ test.describe('Built-in Page Agent', () => {
 
     releaseChatResponse();
 
-    // Chronological blocks: collapsible Thinking -> Commentary -> Tool disclosure (with warning badge) -> Final answer
+    // Chronological blocks: collapsed Thought -> Commentary -> Tool disclosure (with warning badge) -> Final answer
     const reasoning = drawer.getByTestId('agent-reasoning');
     await expect(reasoning).toBeVisible();
+    await expect(reasoning).not.toHaveAttribute('open', '');
+    await expect(reasoning.locator('summary')).toHaveText('Thought');
     await expect(drawer.locator('.agent-header svg[data-assistant-icon="sparkles"]')).not.toHaveClass(/is-streaming/);
     await reasoning.locator('summary').click();
+    await expect(reasoning).toHaveAttribute('open', '');
     await expect(reasoning).toContainText('Checking DeFi risk and Arbitrum transfer history first.');
 
     const commentary = drawer.getByTestId('agent-commentary');
@@ -1473,7 +1476,10 @@ test.describe('Built-in Page Agent', () => {
 
     const reasoning = drawer.getByTestId('agent-reasoning');
     await expect(reasoning).toHaveCount(1);
+    await expect(reasoning).not.toHaveAttribute('open', '');
+    await expect(reasoning.locator('summary')).toHaveText('Thought');
     await reasoning.locator('summary').click();
+    await expect(reasoning).toHaveAttribute('open', '');
     await expect(reasoning).toContainText('Checking positions');
     await expect(drawer.locator('.agent-md')).toContainText('The portfolio shows Aave V3 exposure.');
     await expect(drawer).not.toContainText('<thought>');
@@ -3305,5 +3311,89 @@ test.describe('Mobile Assistant Drawer Scroll Isolation', () => {
       text: 'Follow up without re-uploading history',
     });
     expect(receivedBodies[1].pageContext).toBeTruthy();
+  });
+
+  test('renders multi-step collapsible Thought blocks collapsed by default, expandable on click, with zero frontend reasoning controls', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const receivedBodies: Array<Record<string, unknown>> = [];
+    await mockAgentEndpoints(page, {
+      onChatRequest: (body) => receivedBodies.push(body),
+      chatChunks: [
+        { type: 'start', messageId: 'asst-multi-thought' },
+        { type: 'start-step' },
+        { type: 'reasoning-start', id: 'r-step-1' },
+        { type: 'reasoning-delta', id: 'r-step-1', delta: 'Step 1 thought: check live ETH spot price first.' },
+        { type: 'reasoning-end', id: 'r-step-1' },
+        {
+          type: 'tool-input-available',
+          toolCallId: 'tc-eth-price',
+          toolName: 'get_token_price',
+          input: { query: 'ETH' },
+        },
+        {
+          type: 'data-tool-status',
+          id: 'tc-eth-price:status',
+          data: { toolCallId: 'tc-eth-price', toolName: 'get_token_price', phase: 'completed', durationMs: 180 },
+        },
+        {
+          type: 'tool-output-available',
+          toolCallId: 'tc-eth-price',
+          output: { symbol: 'ETH', source: 'market', chainName: 'Ethereum', priceUsd: 2450, change24hPct: 1.5 },
+        },
+        { type: 'finish-step' },
+        { type: 'start-step' },
+        { type: 'reasoning-start', id: 'r-step-2' },
+        { type: 'reasoning-delta', id: 'r-step-2', delta: 'Step 2 thought: synthesize valuation with ETH at $2,450.' },
+        { type: 'reasoning-end', id: 'r-step-2' },
+        { type: 'text-start', id: 'txt-final' },
+        { type: 'text-delta', id: 'txt-final', delta: 'ETH is trading at $2,450 (+1.5% over 24h).' },
+        { type: 'text-end', id: 'txt-final' },
+        { type: 'finish-step' },
+        { type: 'finish', finishReason: 'stop' },
+      ],
+    });
+
+    await page.goto(`/${WALLET}`);
+    await expect(page.locator('.layer').first()).toBeVisible();
+    const drawer = await ensureDrawerOpen(page);
+
+    // Zero frontend reasoning effort / mode toggles in the header or composer
+    await expect(drawer.getByRole('button', { name: /reason|effort|model|deep|fast/i })).toHaveCount(0);
+    await expect(drawer.locator('select')).toHaveCount(0);
+
+    const textarea = drawer.getByRole('textbox', { name: 'Ask Assistant' });
+    await textarea.fill('Check ETH price and summarize');
+    await textarea.press('Enter');
+
+    await expect(drawer.locator('.agent-md')).toContainText('ETH is trading at $2,450');
+
+    // Outgoing chat payload carries no frontend reasoning/model toggle field
+    expect(receivedBodies).toHaveLength(1);
+    expect('reasoningEffort' in receivedBodies[0]).toBe(false);
+    expect('reasoning' in receivedBodies[0]).toBe(false);
+    expect('model' in receivedBodies[0]).toBe(false);
+
+    // Both reasoning segments render as collapsed "Thought" disclosures and expand independently on click
+    const reasoningBlocks = drawer.getByTestId('agent-reasoning');
+    await expect(reasoningBlocks).toHaveCount(2);
+
+    const firstThought = reasoningBlocks.nth(0);
+    const secondThought = reasoningBlocks.nth(1);
+    await expect(firstThought).not.toHaveAttribute('open', '');
+    await expect(secondThought).not.toHaveAttribute('open', '');
+    await expect(firstThought.locator('summary')).toHaveText('Thought');
+    await expect(secondThought.locator('summary')).toHaveText('Thought');
+
+    await firstThought.locator('summary').click();
+    await expect(firstThought).toHaveAttribute('open', '');
+    await expect(firstThought.locator('.agent-reasoning-body')).toBeVisible();
+    await expect(firstThought).toContainText('Step 1 thought: check live ETH spot price first.');
+    await expect(secondThought).not.toHaveAttribute('open', '');
+
+    await secondThought.locator('summary').click();
+    await expect(secondThought).toHaveAttribute('open', '');
+    await expect(secondThought.locator('.agent-reasoning-body')).toBeVisible();
+    await expect(secondThought).toContainText('Step 2 thought: synthesize valuation with ETH at $2,450.');
   });
 });
