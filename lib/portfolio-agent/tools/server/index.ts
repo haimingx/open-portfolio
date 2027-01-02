@@ -6,6 +6,10 @@ import type { WebSearchProvider } from '../../web-search-provider';
 import { compareWalletsTool } from './compare-wallets';
 import { defiRisksTool } from './defi-risks';
 import { inspectHoldingsTool } from './inspect-holdings';
+import {
+  createOrReplacePortfolioPageTool,
+  patchPortfolioPageTool,
+} from './page-builder';
 import { recentTransfersTool } from './recent-transfers';
 import { tokenCoverageTool } from './token-coverage';
 import { tokenPriceTool } from './token-price';
@@ -28,6 +32,8 @@ export function createPortfolioServerTools(options: {
     recentTransfersTool,
     trendingWalletsTool,
     options.webSearchProvider ? createWebSearchTool(options.webSearchProvider) : webSearchTool,
+    createOrReplacePortfolioPageTool,
+    patchPortfolioPageTool,
   ];
 }
 
@@ -36,9 +42,11 @@ export const portfolioServerTools: readonly AgentTool<PortfolioPageContext>[] =
 
 export {
   compareWalletsTool,
+  createOrReplacePortfolioPageTool,
   createWebSearchTool,
   defiRisksTool,
   inspectHoldingsTool,
+  patchPortfolioPageTool,
   recentTransfersTool,
   tokenCoverageTool,
   tokenPriceTool,

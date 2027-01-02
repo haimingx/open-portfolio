@@ -75,7 +75,12 @@ export const inspectHoldingsTool = defineServerTool<
   execute: async (input, ctx) => {
     const target = input.wallet ?? ctx.pageContext?.wallet?.address;
     if (!target) {
-      return { llmView: { error: 'No wallet specified.' } };
+      return {
+        llmView: {
+          error:
+            'No wallet specified and no wallet page is open. Ask the user for an EVM address or ENS name.',
+        },
+      };
     }
     const route = await resolveWalletRoute(target);
     if (!route) {

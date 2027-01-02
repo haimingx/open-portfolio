@@ -42,6 +42,7 @@ function defaultPrefersReducedMotion(): boolean {
 export interface StickToBottomControllerOptions {
   getElement: () => ScrollableElement | null;
   prefersReducedMotion?: () => boolean;
+  shouldFollowResize?: () => boolean;
   onShowJumpChange?: (show: boolean) => void;
   pinThresholdPx?: number;
   jumpButtonThresholdPx?: number;
@@ -58,6 +59,7 @@ export interface StickToBottomController {
   handleContentResize(): void;
   scrollToBottom(options?: { behavior?: ScrollBehavior }): void;
   pinToBottom(): void;
+  unpin(): void;
   resetSyncFromDom(): void;
   dispose(): void;
 }
@@ -75,6 +77,7 @@ export function createStickToBottomController(
   const {
     getElement,
     prefersReducedMotion = defaultPrefersReducedMotion,
+    shouldFollowResize = () => true,
     onShowJumpChange,
     pinThresholdPx = PIN_THRESHOLD_PX,
     jumpButtonThresholdPx = JUMP_BUTTON_THRESHOLD_PX,
@@ -260,7 +263,7 @@ export function createStickToBottomController(
         return;
       }
 
-      if (pinned) {
+      if (pinned && shouldFollowResize()) {
         if (smoothScrolling && typeof el.scrollTo === 'function' && !prefersReducedMotion()) {
           el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
         } else {
@@ -276,6 +279,16 @@ export function createStickToBottomController(
 
     pinToBottom() {
       scrollToBottom({ behavior: 'auto' });
+    },
+
+    unpin() {
+      const el = getElement();
+      if (el) {
+        unpin(el);
+      } else {
+        clearSmoothScrolling();
+        pinned = false;
+      }
     },
 
     resetSyncFromDom() {
@@ -295,24 +308,33 @@ export function useStickToBottom({
   contentRef,
   enabled,
   contentTrigger,
+  autoFollowResize = true,
 }: {
   containerRef: RefObject<HTMLElement | null>;
   contentRef: RefObject<HTMLElement | null>;
   enabled: boolean;
   contentTrigger?: unknown;
+  autoFollowResize?: boolean;
 }): {
   showJumpToBottom: boolean;
   scrollToBottom: (options?: { behavior?: ScrollBehavior }) => void;
   pinToBottom: () => void;
+  unpin: () => void;
 } {
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);
   const controllerRef = useRef<StickToBottomController | null>(null);
+  const autoFollowResizeRef = useRef(autoFollowResize);
+
+  useEffect(() => {
+    autoFollowResizeRef.current = autoFollowResize;
+  }, [autoFollowResize]);
 
   const getController = useCallback((): StickToBottomController => {
     if (!controllerRef.current) {
       controllerRef.current = createStickToBottomController({
         getElement: () => containerRef.current,
         prefersReducedMotion: defaultPrefersReducedMotion,
+        shouldFollowResize: () => autoFollowResizeRef.current,
         onShowJumpChange: setShowJumpToBottom,
       });
     }
@@ -396,9 +418,14 @@ export function useStickToBottom({
     getController().pinToBottom();
   }, [getController]);
 
+  const unpin = useCallback(() => {
+    getController().unpin();
+  }, [getController]);
+
   return {
     showJumpToBottom,
     scrollToBottom,
     pinToBottom,
+    unpin,
   };
 }

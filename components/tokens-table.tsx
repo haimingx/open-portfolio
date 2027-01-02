@@ -12,7 +12,7 @@ import { Price, Unpriced } from './price';
 import type { TokenHolding } from '@/lib/types';
 import { SOURCE_ROWS } from '@/lib/data-sources';
 import { DataSource } from './data-source';
-import { Logo } from './logo';
+import { ChainLogo, TokenLogo } from './logo';
 import { Rail } from './rail';
 
 function AskLineIcon() {
@@ -41,7 +41,7 @@ function HoldingRows({
         {group.holdings.map((h) => (
           <div className="ledger-row" key={`${h.chain}:${h.tokenId}`}>
             {/* Two contracts of one asset on a chain (native and bridged USDC) are told apart by address */}
-            <span className="asset"><Logo src={chainLogo(h.chain)} label={chainName(h.chain)} /><span>{chainName(h.chain)}{onChain(h.chain) > 1 ? ` · ${shortAddress(h.tokenId)}` : ''}</span></span>
+            <span className="asset"><ChainLogo src={chainLogo(h.chain)} name={chainName(h.chain)} chainId={h.chain} size={24} className="logo" /><span>{chainName(h.chain)}{onChain(h.chain) > 1 ? ` · ${shortAddress(h.tokenId)}` : ''}</span></span>
             <span className="quiet"><Amount value={h.amount} /></span>
             <span className="quiet col-price"><Price value={h.price} /></span>
             <span className="strong"><Money value={h.value} /></span>
@@ -106,7 +106,7 @@ export function TokensTable({ tokens, total, chainName, chainLogo, curl, sourceC
             {visible.map((g) => {
               const merged = g.holdings.length > 1;
               const expanded = open.has(g.key) || focusedMatch?.key === g.key;
-              const logo = <span className="logos"><Logo src={g.logoUrl} label={g.symbol} /></span>;
+              const logo = <span className="logos"><TokenLogo src={g.logoUrl} symbol={g.symbol} size={24} className="logo" /></span>;
               const chainsLabel = [...new Set(g.holdings.map((h) => chainName(h.chain)))].join(', ');
               const triggerAsk = controller?.agentEnabled
                 ? () =>
