@@ -25,7 +25,12 @@ export const walletOverviewTool = defineServerTool<
   execute: async (input, ctx) => {
     const target = input.wallet ?? ctx.pageContext?.wallet?.address;
     if (!target) {
-      return { llmView: { error: 'No wallet specified and no inspected wallet in page context.' } };
+      return {
+        llmView: {
+          error:
+            'No wallet specified and no wallet page is open. Ask the user for an EVM address or ENS name.',
+        },
+      };
     }
 
     const route = await resolveWalletRoute(target);

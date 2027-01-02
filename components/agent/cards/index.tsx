@@ -1,55 +1,49 @@
 'use client';
 
-import { useState } from 'react';
 import {
   createCardRegistry,
   type AgentCardPart,
   type CardRegistry,
 } from '@/lib/agent-core/client';
-import {
-  formatCompactMoney,
-  formatMoney,
-  formatPrice,
-  shortAddress,
-  smallAmountParts,
-} from '@/lib/format';
-import { parseUtcDateMs } from '@/lib/portfolio-agent/context';
+import { formatCompactMoney, formatMoney, shortAddress } from '@/lib/format';
 import { safeExternalHttpsUrl } from '@/lib/safe-url';
-import { Price } from '@/components/price';
+import { ActivityFeedBlock } from '@/components/portfolio-blocks/activity-feed-block';
 import { ChainStrataBar } from '@/components/portfolio-blocks/chain-strata-block';
 import { DefiRiskBlock } from '@/components/portfolio-blocks/defi-risk-block';
 import { HoldingsTableBlock } from '@/components/portfolio-blocks/holdings-table-block';
 import {
-  AssetBadge,
   BlockFrame,
   BlockSummaryStat,
   BlockSummaryStrip,
-  CompactHoldingAmount,
-  formatChainName,
-  formatCompactHoldingText,
   formatIsoDay,
   formatIsoStamp,
-  formatSignedPct,
   safeWalletSegment,
-  UnpricedDash,
 } from '@/components/portfolio-blocks/primitives';
-import {
-  EditorialSparkline,
-  formatSparkDayUtc,
-  type SparklinePoint,
-  type SparklineScrubState,
-} from '@/components/portfolio-blocks/sparkline';
+import type { SparklinePoint } from '@/components/portfolio-blocks/sparkline';
+import { TokenChartBlock } from '@/components/portfolio-blocks/token-chart-block';
 import { TrendChartBlock } from '@/components/portfolio-blocks/trend-chart-block';
 import { WalletCompareBlock } from '@/components/portfolio-blocks/wallet-compare-block';
-import { explorerTxUrl } from './explorer';
+import {
+  PageDraftCard as InlinePageDraftCard,
+  type PageDraftCardPayload,
+} from '@/components/portfolio-blocks/page-draft-card';
+import type { InlinePreviewEntry, PageStudioPageSummary } from '@/components/agent/use-page-studio';
+
+export type { PageDraftCardPayload };
 
 export interface CardInteractionCallbacks {
   currentWalletAddress?: string | null;
+  activeStudioPageId?: string | null;
+  highlightedFolioId?: string | null;
+  getHydratedPage?: (pageId: string) => PageStudioPageSummary | null;
+  expandedInlineIds?: Record<string, boolean>;
+  inlinePreviews?: Record<string, InlinePreviewEntry>;
+  onToggleInlinePreview?: (pageId: string) => void;
+  onRetryInlinePreview?: (pageId: string) => void;
+  onPublishInlineBrief?: (pageId: string) => void;
+  onRestoreInlineFolio?: (pageId: string) => void;
   onFocusItem?: (kind: 'token' | 'position', key: string) => void;
   onFilterChain?: (chain: string | null) => void;
-  onNavigateWallet?: (wallet: string) => void;
-  onNavigateCompare?: (first: string, second: string) => void;
-  onOpenPageStudio?: (pageId: string, slug?: string) => void;
 }
 
 interface WalletSummaryPayload {
@@ -162,6 +156,7 @@ interface CoverageCheckPayload {
 interface TransferListPayload {
   chain?: string;
   chains?: string[];
+  chainLogos?: Record<string, string | null>;
   filteredNoiseCount?: number;
   error?: string;
   transfers?: Array<{
@@ -169,6 +164,7 @@ interface TransferListPayload {
     timestamp: string;
     direction: 'in' | 'out';
     symbol: string | null;
+    logoUrl?: string | null;
     tokenId: string;
     amount: string;
     numericAmount?: number | null;
@@ -218,115 +214,6 @@ interface WebSourcesPayload {
     url: string;
     publishedAt?: string;
   }>;
-}
-
-export interface PageDraftCardPayload {
-  pageId?: string;
-  slug?: string;
-  revision?: number;
-  visibility?: 'draft' | 'unlisted' | 'public';
-  title?: string;
-  palette?: string;
-  walletCount?: number;
-  wallets?: Array<{ id?: string; label?: string; address?: string }>;
-  blocks?: Array<{ id?: string; type: string; title?: string }>;
-}
-
-const BLOCK_TYPE_LABELS: Record<string, string> = {
-  'kpi-strip': 'KPI Strip',
-  'chain-strata': 'Chain Strata',
-  'trend-chart': '7D Trend',
-  'holdings-table': 'Holdings',
-  'defi-risk': 'DeFi Risk',
-  'wallet-compare': 'Compare',
-  narrative: 'Narrative',
-};
-
-function formatTransferTimestamp(iso?: string | null): string {
-  const ts = parseUtcDateMs(iso);
-  if (ts === null) return '';
-  const d = new Date(ts);
-  const yyyy = d.getUTCFullYear();
-  const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const mm = String(d.getUTCMinutes()).padStart(2, '0');
-  return `${yyyy}-${mo}-${day} ${hh}:${mm} UTC`;
-}
-
-function normalizeFullTxHash(txHash?: string): string {
-  const raw = (txHash ?? '').trim();
-  if (!raw) return '';
-  if (/^[a-fA-F0-9]{64}$/.test(raw)) return `0x${raw}`;
-  return raw;
-}
-
-function formatDisplayTxHash(txHash?: string, shortTxHash?: string): string {
-  const normalized = normalizeFullTxHash(txHash);
-  if (normalized.startsWith('0x') && normalized.length > 14) {
-    return `${normalized.slice(0, 8)}…${normalized.slice(-4)}`;
-  }
-  const short = (shortTxHash ?? '').trim();
-  if (!short) return normalized;
-  if (!short.startsWith('0x') && /^[a-fA-F0-9]{4,}/.test(short)) {
-    return `0x${short}`;
-  }
-  return short;
-}
-
-function parseNumericTransferAmount(raw: string): number | null {
-  const cleaned = raw.trim().replace(/,/g, '');
-  if (!cleaned || !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(cleaned)) return null;
-  const num = Number(cleaned);
-  return Number.isFinite(num) ? num : null;
-}
-
-function formatTransferAmount(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '0';
-  if (/^[+-]?\d+(?:\.\d+)?e[+-]\d+$/i.test(trimmed)) {
-    const num = Number(trimmed);
-    if (Number.isFinite(num)) {
-      if (num === 0) return '0';
-      const tiny = smallAmountParts(num);
-      if (tiny) return tiny.full;
-      const abs = Math.abs(num);
-      const sign = num < 0 ? '−' : '';
-      if (abs >= 1_000) return num.toLocaleString('en-US', { maximumFractionDigits: 2 });
-      if (abs >= 1) return num.toLocaleString('en-US', { maximumFractionDigits: 4 });
-      return `${sign}${abs.toFixed(6).replace(/\.?0+$/, '')}`;
-    }
-  }
-  return trimmed;
-}
-
-function TransferAmount({
-  amount,
-  numericAmount,
-}: {
-  amount: string;
-  numericAmount?: number | null;
-}) {
-  const parsedNum =
-    typeof numericAmount === 'number' && Number.isFinite(numericAmount)
-      ? numericAmount
-      : parseNumericTransferAmount(amount);
-  if (parsedNum !== null) {
-    const parts = smallAmountParts(parsedNum);
-    if (parts) {
-      return (
-        <span className="agent-tx-amt" title={parts.full}>
-          <span aria-hidden="true">
-            {parts.lead}
-            <sub className="zeros">{parts.zeros}</sub>
-            {parts.tail}
-          </span>
-          <span className="sr-status">{parts.full}</span>
-        </span>
-      );
-    }
-  }
-  return <span className="agent-tx-amt">{formatTransferAmount(amount)}</span>;
 }
 
 export function createPortfolioCardRegistry(callbacks: CardInteractionCallbacks): CardRegistry {
@@ -450,7 +337,7 @@ export function createPortfolioCardRegistry(callbacks: CardInteractionCallbacks)
     return (
       <TrendChartBlock
         density="card"
-        title={card.title ?? '7-Day Trend'}
+        title={card.title ?? 'Portfolio Value'}
         points={sparkPoints}
         startTime={p.startTime}
         endTime={p.endTime}
@@ -480,51 +367,30 @@ export function createPortfolioCardRegistry(callbacks: CardInteractionCallbacks)
   };
 
   const PageDraftCard = ({ card }: { card: AgentCardPart<PageDraftCardPayload> }) => {
-    const p = card.payload ?? {};
-    const title = p.title ?? card.title ?? 'Portfolio Page Draft';
-    const walletCount = p.walletCount ?? p.wallets?.length ?? 1;
-    const blocks = p.blocks ?? [];
-    const statusLabel =
-      p.visibility === 'public'
-        ? 'Live'
-        : p.visibility === 'unlisted'
-          ? 'Unlisted'
-          : 'Draft';
-    const metaLabel = `${walletCount} ${walletCount === 1 ? 'wallet' : 'wallets'} · ${statusLabel}`;
+    const pageId = card.payload?.pageId ?? null;
+    const hydratedPage = pageId ? (callbacks.getHydratedPage?.(pageId) ?? null) : null;
+    const isViewingInStudio = Boolean(
+      pageId && callbacks.activeStudioPageId && callbacks.activeStudioPageId === pageId,
+    );
+    const isHighlighted = Boolean(
+      pageId && callbacks.highlightedFolioId && callbacks.highlightedFolioId === pageId,
+    );
+    const isPreviewOpen = Boolean(pageId && callbacks.expandedInlineIds?.[pageId]);
+    const inlinePreview = pageId ? (callbacks.inlinePreviews?.[pageId] ?? null) : null;
 
     return (
-      <BlockFrame density="card" cardType="page-draft" title={title} meta={metaLabel}>
-        {blocks.length > 0 && (
-          <div className="pb-draft-chips" aria-label="Included blocks">
-            {blocks.map((block, idx) => (
-              <span key={block.id ?? `${block.type}-${idx}`} className="pb-draft-chip">
-                {block.title || BLOCK_TYPE_LABELS[block.type] || block.type}
-              </span>
-            ))}
-          </div>
-        )}
-        <BlockSummaryStrip
-          action={
-            <button
-              type="button"
-              className="pb-draft-open-btn"
-              disabled={!p.pageId}
-              onClick={() => {
-                if (p.pageId) {
-                  callbacks.onOpenPageStudio?.(p.pageId, p.slug);
-                }
-              }}
-            >
-              Open Studio
-            </button>
-          }
-        >
-          <span className="agent-card-muted">
-            {blocks.length} {blocks.length === 1 ? 'block' : 'blocks'}
-            {typeof p.revision === 'number' ? ` · Rev ${p.revision}` : ''}
-          </span>
-        </BlockSummaryStrip>
-      </BlockFrame>
+      <InlinePageDraftCard
+        card={card}
+        hydratedPage={hydratedPage}
+        isViewingInStudio={isViewingInStudio}
+        isHighlighted={isHighlighted}
+        isPreviewOpen={isPreviewOpen}
+        onTogglePreview={callbacks.onToggleInlinePreview}
+        inlinePreview={inlinePreview}
+        onRetryPreview={callbacks.onRetryInlinePreview}
+        onPublish={callbacks.onPublishInlineBrief}
+        onRestore={callbacks.onRestoreInlineFolio}
+      />
     );
   };
 
@@ -573,147 +439,18 @@ export function createPortfolioCardRegistry(callbacks: CardInteractionCallbacks)
     );
   };
 
-  const TransferListCard = ({ card }: { card: AgentCardPart<TransferListPayload> }) => {
-    const [expanded, setExpanded] = useState(false);
-    const transfers = card.payload?.transfers ?? [];
-    const total = transfers.length;
-    const visible = expanded ? transfers : transfers.slice(0, 6);
-
-    const rawChains =
-      card.payload?.chains && card.payload.chains.length > 0
-        ? card.payload.chains
-        : card.payload?.chain
-          ? card.payload.chain
-              .split(',')
-              .map((s) => s.trim())
-              .filter(Boolean)
-          : [];
-    const multiChain = rawChains.length > 1;
-    const defaultChain = rawChains.length === 1 ? rawChains[0] : undefined;
-    const chainLabel =
-      rawChains.length > 1
-        ? `${rawChains.length} chains`
-        : rawChains.length === 1
-          ? formatChainName(rawChains[0])
-          : '';
-    const countLabel =
-      total > 6 && !expanded
-        ? `6 of ${total} txs`
-        : `${total} ${total === 1 ? 'tx' : 'txs'}`;
-    const metaLabel = chainLabel ? `${chainLabel} · ${countLabel}` : countLabel;
-    const filteredNoise =
-      typeof card.payload?.filteredNoiseCount === 'number' && card.payload.filteredNoiseCount > 0
-        ? card.payload.filteredNoiseCount
-        : 0;
-    const showFooter = filteredNoise > 0 || total > 6;
-
-    return (
-      <BlockFrame
-        density="card"
-        cardType="transfer-list"
-        title="Recent Transfers"
-        meta={metaLabel}
-      >
-        <div className="agent-card-body">
-          {card.payload?.error ? (
-            <div className="agent-card-row">
-              <span className="agent-card-muted">{card.payload.error}</span>
-            </div>
-          ) : total === 0 ? (
-            <div className="agent-card-row">
-              <span className="agent-card-muted">No recent transfers returned.</span>
-            </div>
-          ) : (
-            visible.map((t, idx) => {
-              const txChain = t.chain ?? defaultChain;
-              const timeLabel = formatTransferTimestamp(t.timestamp);
-              const fullUtcTitle = formatIsoStamp(t.timestamp) ?? t.timestamp;
-              const normalizedHash = normalizeFullTxHash(t.txHash);
-              const displayHash = formatDisplayTxHash(t.txHash, t.shortTxHash);
-              const txUrl = explorerTxUrl(txChain, normalizedHash);
-              const peer = t.counterparty ? shortAddress(t.counterparty) : '';
-              const showChainInSub = multiChain && Boolean(t.chain);
-
-              return (
-                <div className="agent-tx-row" key={`${t.txHash ?? t.timestamp}:${idx}`}>
-                  <span className="agent-tx-dir">
-                    {t.direction === 'in' ? 'In' : 'Out'}
-                  </span>
-                  <div className="agent-tx-main">
-                    <div className="agent-tx-top">
-                      <span className="agent-tx-symbol">
-                        <span className="agent-card-strong">
-                          {t.symbol ?? shortAddress(t.tokenId)}
-                        </span>
-                        {peer && (
-                          <span className="agent-card-muted">
-                            {' '}
-                            {t.direction === 'in' ? '←' : '→'}{' '}
-                            <span className="agent-mono">{peer}</span>
-                          </span>
-                        )}
-                      </span>
-                    </div>
-                    {(showChainInSub || displayHash || timeLabel) && (
-                      <div className="agent-tx-sub">
-                        {showChainInSub && <span>{formatChainName(t.chain)}</span>}
-                        {showChainInSub && (displayHash || timeLabel) && (
-                          <span aria-hidden="true"> · </span>
-                        )}
-                        {displayHash &&
-                          (txUrl ? (
-                            <a
-                              href={txUrl}
-                              target="_blank"
-                              rel="noopener noreferrer nofollow"
-                              className="agent-tx-link agent-mono"
-                              title={normalizedHash}
-                            >
-                              {displayHash} ↗
-                            </a>
-                          ) : (
-                            <span className="agent-mono">{displayHash}</span>
-                          ))}
-                        {displayHash && timeLabel && <span aria-hidden="true"> · </span>}
-                        {timeLabel && <span title={fullUtcTitle}>{timeLabel}</span>}
-                      </div>
-                    )}
-                  </div>
-                  <div className="agent-tx-amounts">
-                    <TransferAmount amount={t.amount} numericAmount={t.numericAmount} />
-                    {typeof t.valueUsd === 'number' && t.valueUsd > 0 ? (
-                      <span className="agent-tx-usd">~{formatCompactMoney(t.valueUsd)}</span>
-                    ) : t.unpriced ? (
-                      <UnpricedDash />
-                    ) : null}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-        {showFooter && (
-          <div className="agent-card-summary">
-            <span className="agent-card-muted">
-              {filteredNoise > 0
-                ? `Filtered ${filteredNoise} unverified / dust ${filteredNoise === 1 ? 'transfer' : 'transfers'}`
-                : `${total} transfers`}
-            </span>
-            {total > 6 && (
-              <button
-                type="button"
-                className="agent-card-action-link"
-                aria-expanded={expanded}
-                onClick={() => setExpanded((prev) => !prev)}
-              >
-                {expanded ? 'Show fewer' : `Show all ${total}`}
-              </button>
-            )}
-          </div>
-        )}
-      </BlockFrame>
-    );
-  };
+  const TransferListCard = ({ card }: { card: AgentCardPart<TransferListPayload> }) => (
+    <ActivityFeedBlock
+      density="card"
+      title="Recent Transfers"
+      chains={card.payload?.chains}
+      chain={card.payload?.chain}
+      chainLogos={card.payload?.chainLogos}
+      filteredNoiseCount={card.payload?.filteredNoiseCount ?? 0}
+      error={card.payload?.error}
+      transfers={card.payload?.transfers ?? []}
+    />
+  );
 
   const TrendingWalletsCard = ({ card }: { card: AgentCardPart<TrendingWalletsPayload> }) => {
     const wallets = card.payload?.wallets ?? [];
@@ -784,137 +521,41 @@ export function createPortfolioCardRegistry(callbacks: CardInteractionCallbacks)
   };
 
   const TokenPriceCard = ({ card }: { card: AgentCardPart<TokenPriceCardPayload> }) => {
-    const [scrub, setScrub] = useState<SparklineScrubState | null>(null);
     const p = card.payload ?? {};
     const symbol = p.symbol ?? 'TOKEN';
-    const priceUsd = typeof p.priceUsd === 'number' ? p.priceUsd : null;
-    const deltaPct = typeof p.change24hPct === 'number' ? p.change24hPct : null;
-    const deltaUsd = typeof p.change24hUsd === 'number' ? p.change24hUsd : null;
-    const sourceLabel = p.chainName
-      ? formatChainName(p.chainName) === p.chainName.trim().toUpperCase()
-        ? p.chainName
-        : formatChainName(p.chainName)
-      : p.chain
-        ? formatChainName(p.chain)
-        : 'Market';
-    const stampTitle = formatIsoStamp(p.updatedAt);
-
-    const sparkPoints: SparklinePoint[] = (p.history7d?.points ?? [])
+    const points7d = (p.history7d?.points ?? [])
       .map((pt) => {
-        if (typeof pt === 'number') return Number.isFinite(pt) ? { value: pt } : null;
+        if (typeof pt === 'number') return Number.isFinite(pt) ? { value: pt, time: '' } : null;
         const val = typeof pt.close === 'number' ? pt.close : pt.value;
         if (typeof val !== 'number' || !Number.isFinite(val)) return null;
-        return { value: val, time: pt.time ?? pt.t ?? null };
+        return { value: val, time: pt.time ?? pt.t ?? '' };
       })
-      .filter((pt): pt is SparklinePoint => pt !== null);
-
-    const hasSpark = sparkPoints.length >= 2;
-
-    const thirdStat = p.walletHolding
-      ? {
-          label: 'Wallet holds',
-          title: formatCompactHoldingText(p.walletHolding.amount, symbol),
-          node: <CompactHoldingAmount amount={p.walletHolding.amount} symbol={symbol} />,
-        }
-      : p.history7d
-        ? {
-            label: '7d range',
-            title: `${formatPrice(p.history7d.lowUsd)}–${formatPrice(p.history7d.highUsd)}`,
-            node: (
-              <>
-                <Price value={p.history7d.lowUsd} />–<Price value={p.history7d.highUsd} />
-              </>
-            ),
-          }
-        : p.exchanges?.length
-          ? {
-              label: 'Exchanges',
-              title: p.exchanges.slice(0, 3).join(', '),
-              node: p.exchanges.slice(0, 3).join(', '),
-            }
-          : null;
+      .filter((pt): pt is { value: number; time: string } => pt !== null);
 
     return (
-      <BlockFrame
+      <TokenChartBlock
         density="card"
-        className="agent-price-card"
-        cardType="token-price"
-        titleNode={
-          <span className="agent-price-id">
-            <AssetBadge logoUrl={p.logoUrl} label={symbol} size={20} />
-            <span className="agent-card-strong">{symbol}</span>
-            <span className="agent-card-muted">· {sourceLabel}</span>
-          </span>
-        }
-        meta={hasSpark ? '7D · Live' : 'Live'}
-        metaTitle={stampTitle}
-      >
-        <div className="agent-card-hero">
-          <span className="agent-card-hero-main">
-            <span className="agent-card-hero-val">
-              {scrub ? (
-                <Price value={scrub.value} />
-              ) : priceUsd !== null ? (
-                <Price value={priceUsd} />
-              ) : (
-                '—'
-              )}
-            </span>
-            {scrub?.label && (
-              <span className="agent-spark-scrub-tag" data-testid="spark-scrub-tag">
-                {scrub.label}
-              </span>
-            )}
-          </span>
-        </div>
-        {hasSpark && (
-          <EditorialSparkline
-            points={sparkPoints}
-            highValue={p.history7d?.highUsd}
-            lowValue={p.history7d?.lowUsd}
-            formatAxisValue={(v) => <Price value={v} />}
-            formatAxisLabel={formatSparkDayUtc}
-            formatScrubLabel={formatSparkDayUtc}
-            onScrubChange={setScrub}
-          />
-        )}
-        {((p.price24hAgoUsd !== null && p.price24hAgoUsd !== undefined) ||
-          deltaUsd !== null ||
-          deltaPct !== null ||
-          thirdStat) && (
-          <BlockSummaryStrip>
-            <BlockSummaryStat
-              label="24h ago"
-              value={typeof p.price24hAgoUsd === 'number' ? <Price value={p.price24hAgoUsd} /> : '—'}
-            />
-            <BlockSummaryStat
-              label="24h change"
-              value={
-                deltaUsd !== null ? (
-                  <>
-                    {deltaUsd >= 0 ? '+' : '−'}
-                    <Price value={Math.abs(deltaUsd)} />
-                    {deltaPct !== null && (
-                      <span className="agent-stat-pct">({formatSignedPct(deltaPct)})</span>
-                    )}
-                  </>
-                ) : deltaPct !== null ? (
-                  formatSignedPct(deltaPct)
-                ) : (
-                  '—'
-                )
-              }
-            />
-            {thirdStat && (
-              <BlockSummaryStat
-                label={thirdStat.label}
-                value={thirdStat.node}
-                title={thirdStat.title}
-              />
-            )}
-          </BlockSummaryStrip>
-        )}
-      </BlockFrame>
+        block={{
+          id: card.cardId,
+          type: 'token-chart',
+          symbol,
+          name: p.name ?? symbol,
+          logoUrl: p.logoUrl ?? null,
+          source: p.source ?? null,
+          chainName: p.chainName ?? null,
+          priceUsd: typeof p.priceUsd === 'number' ? p.priceUsd : null,
+          price24hAgoUsd: typeof p.price24hAgoUsd === 'number' ? p.price24hAgoUsd : null,
+          change24hUsd: typeof p.change24hUsd === 'number' ? p.change24hUsd : null,
+          change24hPct: typeof p.change24hPct === 'number' ? p.change24hPct : null,
+          lowUsd: typeof p.history7d?.lowUsd === 'number' ? p.history7d.lowUsd : null,
+          highUsd: typeof p.history7d?.highUsd === 'number' ? p.history7d.highUsd : null,
+          updatedAt: p.updatedAt ?? null,
+          points7d,
+        }}
+        chainDisplayName={p.chainName ?? p.chain ?? null}
+        walletHolding={p.walletHolding ?? null}
+        exchanges={p.exchanges ?? null}
+      />
     );
   };
 

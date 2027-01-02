@@ -94,6 +94,23 @@ export const uiOpenShareTool = defineClientTool({
     `Opened Share dialog${card ? ` with "${card}" style` : ''}${story !== undefined ? ` (story=${story})` : ''}.`,
 });
 
+export const uiOpenPageStudioTool = defineClientTool({
+  name: 'ui_open_page_studio',
+  description:
+    'Opens or closes the inline Folio preview for a custom portfolio Folio. Automatically emitted by Folio builder tools; only invoke directly if the user explicitly asks to reopen or close a known pageId.',
+  inputSchema: z.object({
+    pageId: z.string().trim().min(1).max(128),
+    action: z.enum(['open', 'close']).default('open'),
+    slug: z.string().trim().min(1).max(64).optional(),
+    revision: z.number().int().min(1).optional(),
+  }),
+  mode: 'fire-and-forget',
+  summarizeForLlm: ({ pageId, action }) =>
+    action === 'close'
+      ? `Closed Folio preview for ${pageId}.`
+      : `Opened Folio preview for ${pageId}.`,
+});
+
 export const portfolioClientTools: readonly AgentTool<PortfolioPageContext>[] = [
   uiFilterChainTool,
   uiSwitchModeTool,
@@ -101,4 +118,5 @@ export const portfolioClientTools: readonly AgentTool<PortfolioPageContext>[] = 
   uiFocusItemTool,
   uiNavigateTool,
   uiOpenShareTool,
+  uiOpenPageStudioTool,
 ];

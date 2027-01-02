@@ -7,14 +7,16 @@ import {
   type AgentToolStatusPart,
   type CardRegistry,
 } from '@/lib/agent-core/client';
+import {
+  buildActivityTrace,
+  resolveTurnStreamPhase,
+  stripModelControlMarkup,
+  type TimelineSegmentKind,
+  type TurnTimelineSegment,
+} from './chat-state';
 import { SafeMarkdown } from './markdown';
 import { extractInlineThoughtTags } from './thought-tags';
-import {
-  dedupeCards,
-  formatToolStep,
-  summarizeToolRun,
-  type FormattedToolStep,
-} from './tool-labels';
+import { filterTurnCards, formatToolStep } from './tool-labels';
 
 function ChevronIcon() {
   return (
@@ -35,11 +37,18 @@ function ChevronIcon() {
   );
 }
 
-type TimelineSegment =
-  | { kind: 'reasoning'; id: string; text: string }
-  | { kind: 'commentary'; id: string; text: string }
-  | { kind: 'tools'; id: string; steps: FormattedToolStep[] }
-  | { kind: 'answer'; id: string; text: string };
+function StreamWaitingDot() {
+  return (
+    <div
+      className="agent-stream-waiting"
+      role="status"
+      aria-label="Generating response"
+      data-testid="agent-stream-dot"
+    >
+      <span className="agent-stream-dot" aria-hidden="true" />
+    </div>
+  );
+}
 
 function isToolPart(part: { type: string }): boolean {
   return part.type.startsWith('tool-') || part.type === 'dynamic-tool';
@@ -61,7 +70,7 @@ function collectToolStatusMap(
 }
 
 function buildTimeline(message: AgentMessageView['message']): {
-  segments: TimelineSegment[];
+  segments: TurnTimelineSegment[];
   hasAnyTool: boolean;
   hasActiveTool: boolean;
   hasAnswerText: boolean;
@@ -76,7 +85,7 @@ function buildTimeline(message: AgentMessageView['message']): {
     }
   }
 
-  const segments: TimelineSegment[] = [];
+  const segments: TurnTimelineSegment[] = [];
   let hasAnyTool = false;
   let hasActiveTool = false;
   let hasAnswerText = false;
@@ -87,7 +96,8 @@ function buildTimeline(message: AgentMessageView['message']): {
 
     if (part.type === 'reasoning') {
       const rec = part as unknown as { text?: string };
-      const text = typeof rec.text === 'string' ? rec.text.trim() : '';
+      const text =
+        typeof rec.text === 'string' ? stripModelControlMarkup(rec.text).trim() : '';
       if (!text) continue;
       const prev = segments[segments.length - 1];
       if (prev && prev.kind === 'reasoning') {
@@ -131,9 +141,9 @@ function buildTimeline(message: AgentMessageView['message']): {
       const rawText = typeof rec.text === 'string' ? rec.text : '';
       if (!rawText.trim()) continue;
 
-      const { thoughts, cleanText } = extractInlineThoughtTags(rawText);
+      const { thoughts, cleanText: rawCleanText } = extractInlineThoughtTags(rawText);
       for (let tIdx = 0; tIdx < thoughts.length; tIdx += 1) {
-        const thoughtText = thoughts[tIdx];
+        const thoughtText = stripModelControlMarkup(thoughts[tIdx]).trim();
         if (!thoughtText) continue;
         const prev = segments[segments.length - 1];
         if (prev && prev.kind === 'reasoning') {
@@ -143,6 +153,7 @@ function buildTimeline(message: AgentMessageView['message']): {
         }
       }
 
+      const cleanText = stripModelControlMarkup(rawCleanText);
       if (!cleanText) continue;
 
       if (i < lastToolPartIndex) {
@@ -187,7 +198,7 @@ export function AgentMessages({
   isStreaming?: boolean;
 }) {
   const lastView = messagesWithCards[messagesWithCards.length - 1];
-  const needsSubmittedThinking =
+  const needsSubmittedWaiting =
     (status === 'submitted' || isStreaming) && (!lastView || lastView.message.role === 'user');
 
   return (
@@ -204,180 +215,157 @@ export function AgentMessages({
 
         const isLastMessage = msgIdx === messagesWithCards.length - 1;
         const isMessageStreaming = isLastMessage && isStreaming;
-        const { segments, hasAnyTool, hasActiveTool, hasAnswerText } = buildTimeline(message);
-        const visibleCards = dedupeCards(cards);
+        const { segments, hasAnswerText } = buildTimeline(message);
+        const visibleCards = filterTurnCards(cards);
         const dataCards = visibleCards.filter((card) => card.cardType !== 'web-sources');
         const citationCards = visibleCards.filter((card) => card.cardType === 'web-sources');
-        const preAnswerSegments = segments.filter((seg) => seg.kind !== 'answer');
         const answerSegments = segments.filter((seg) => seg.kind === 'answer');
+        const activityTrace = buildActivityTrace({ segments, isMessageStreaming });
         const lastSegment = segments[segments.length - 1];
-        const liveReasoningId =
-          isMessageStreaming && lastSegment?.kind === 'reasoning' ? lastSegment.id : null;
-        const isTrailingReasoningLive = liveReasoningId !== null;
-        const showEmptyThinking = isMessageStreaming && segments.length === 0;
-        const showSynthesizing =
-          isMessageStreaming &&
-          hasAnyTool &&
-          !hasActiveTool &&
-          !hasAnswerText &&
-          !isTrailingReasoningLive;
+        const lastSegmentKind: TimelineSegmentKind | null = lastSegment?.kind ?? null;
+        const streamPhase = resolveTurnStreamPhase({
+          status: isLastMessage ? status : undefined,
+          isStreaming: isMessageStreaming,
+          lastSegmentKind,
+          hasActiveTool: Boolean(activityTrace?.hasActiveTool),
+          hasAnswerText,
+          isTrailingReasoningLive: Boolean(activityTrace?.isTrailingReasoningLive),
+        });
         // Defer citation cards during active streaming until answer text arrives so links never float below empty prose.
         const showCitationCards =
           citationCards.length > 0 && (hasAnswerText || !isMessageStreaming);
 
         return (
           <div className="agent-msg agent-msg-assistant" key={message.id} data-role="assistant">
-            {preAnswerSegments.map((seg) => {
-              if (seg.kind === 'reasoning') {
-                if (!seg.text.trim()) return null;
-                const isLiveReasoning = seg.id === liveReasoningId;
-                return (
-                  <details
-                    key={seg.id}
-                    className="agent-reasoning"
-                    data-testid="agent-reasoning"
-                    data-streaming={isLiveReasoning ? 'true' : undefined}
-                  >
-                    <summary
-                      className={
-                        isLiveReasoning
-                          ? 'agent-step-trigger agent-reasoning-live'
-                          : 'agent-step-trigger'
-                      }
+            {activityTrace && (
+              <details
+                className="agent-step-disclosure agent-activity-trace"
+                data-testid="agent-activity-trace"
+                data-streaming={activityTrace.isLive ? 'true' : undefined}
+              >
+                <summary
+                  className={
+                    activityTrace.isLive
+                      ? 'agent-step-trigger agent-trace-live'
+                      : 'agent-step-trigger'
+                  }
+                  role={activityTrace.isLive ? 'status' : undefined}
+                  data-testid={activityTrace.hasActiveTool ? 'agent-tools-live' : undefined}
+                >
+                  {activityTrace.isLive && (
+                    <span className="agent-step-pulse-dot" aria-hidden="true" />
+                  )}
+                  <span className="agent-trace-label">{activityTrace.headerLabel}</span>
+                  {activityTrace.warningBadge && (
+                    <span
+                      className="agent-step-badge agent-step-badge-warn"
+                      data-testid="agent-tools-warning"
                     >
-                      {isLiveReasoning && (
-                        <span className="agent-tools-dot" aria-hidden="true" />
-                      )}
-                      <span>{isLiveReasoning ? 'Thinking\u2026' : 'Thought'}</span>
-                      <ChevronIcon />
-                    </summary>
-                    <div className="agent-reasoning-body">{seg.text}</div>
-                  </details>
-                );
-              }
-
-              if (seg.kind === 'commentary') {
-                return (
-                  <div
-                    key={seg.id}
-                    className="agent-commentary"
-                    data-testid="agent-commentary"
-                  >
-                    {seg.text}
-                  </div>
-                );
-              }
-
-              if (seg.kind === 'tools') {
-                const summary = summarizeToolRun(seg.steps);
-                if (summary.active) {
-                  return (
-                    <div
-                      key={seg.id}
-                      className="agent-tools-live"
-                      role="status"
-                      data-testid="agent-tools-live"
-                    >
-                      <span className="agent-tools-dot" aria-hidden="true" />
-                      <span>{summary.activeLabel}</span>
-                    </div>
-                  );
-                }
-
-                return (
-                  <details
-                    key={seg.id}
-                    className="agent-step-disclosure"
-                    data-testid="agent-tools-details"
-                  >
-                    <summary className="agent-step-trigger">
-                      <span>{summary.summaryText}</span>
-                      {summary.warningBadge && (
-                        <span
-                          className="agent-step-badge agent-step-badge-warn"
-                          data-testid="agent-tools-warning"
+                      {activityTrace.warningBadge}
+                    </span>
+                  )}
+                  <ChevronIcon />
+                </summary>
+                <div className="agent-step-rail" data-testid="agent-step-rail">
+                  {activityTrace.entries.map((entry) => {
+                    if (entry.kind === 'thought') {
+                      return (
+                        <div
+                          key={entry.id}
+                          className="agent-trace-thought"
+                          data-testid="agent-trace-thought"
                         >
-                          {summary.warningBadge}
-                        </span>
-                      )}
-                      <ChevronIcon />
-                    </summary>
-                    <div className="agent-step-rail" data-testid="agent-step-rail">
-                      {seg.steps.map((t) => (
-                        <div key={t.id} className="agent-step-item">
-                          <div className="agent-step-row">
-                            <span className="agent-step-meta">
-                              <span className="agent-step-title">{t.railTitle}</span>
-                              {t.railDetail && (
-                                <span className="agent-step-detail">{t.railDetail}</span>
-                              )}
-                            </span>
-                            <span className="agent-step-right">
-                              {t.durationText && (
-                                <span className="agent-step-duration">{t.durationText}</span>
-                              )}
-                              {t.status === 'error' ? (
+                          <div className="agent-trace-thought-label">Thought</div>
+                          <div className="agent-trace-thought-body">{entry.text}</div>
+                        </div>
+                      );
+                    }
+
+                    if (entry.kind === 'commentary') {
+                      return (
+                        <div
+                          key={entry.id}
+                          className="agent-trace-commentary"
+                          data-testid="agent-commentary"
+                        >
+                          {entry.text}
+                        </div>
+                      );
+                    }
+
+                    const t = entry.step;
+                    return (
+                      <div key={entry.id} className="agent-step-item">
+                        <div className="agent-step-row">
+                          <span className="agent-step-meta">
+                            <span className="agent-step-title">{t.railTitle}</span>
+                            {t.railDetail && (
+                              <span className="agent-step-detail">{t.railDetail}</span>
+                            )}
+                          </span>
+                          <span className="agent-step-right">
+                            {t.durationText && (
+                              <span className="agent-step-duration">{t.durationText}</span>
+                            )}
+                            {t.status === 'running' ? (
+                              <span
+                                className="agent-step-pill agent-step-pill-retried"
+                                aria-label="Running"
+                              >
+                                Running
+                              </span>
+                            ) : t.status === 'error' ? (
+                              entry.recovered ? (
+                                <span
+                                  className="agent-step-pill agent-step-pill-retried"
+                                  aria-label="Retried"
+                                >
+                                  Retried
+                                </span>
+                              ) : (
                                 <span
                                   className="agent-step-pill agent-step-pill-err"
                                   aria-label="Error"
                                 >
                                   Error
                                 </span>
-                              ) : t.status === 'partial' ? (
-                                <span
-                                  className="agent-step-pill agent-step-pill-warn"
-                                  aria-label="Partial"
-                                >
-                                  Partial
-                                </span>
-                              ) : (
-                                <span className="agent-tools-ok" aria-label="Completed">
-                                  ✓
-                                </span>
-                              )}
-                            </span>
-                          </div>
-                          {t.errorDetail && (
-                            <div className="agent-step-err-note">{t.errorDetail}</div>
-                          )}
+                              )
+                            ) : t.status === 'partial' ? (
+                              <span
+                                className="agent-step-pill agent-step-pill-warn"
+                                aria-label="Partial"
+                              >
+                                Partial
+                              </span>
+                            ) : (
+                              <span className="agent-tools-ok" aria-label="Completed">
+                                ✓
+                              </span>
+                            )}
+                          </span>
                         </div>
-                      ))}
-                    </div>
-                  </details>
-                );
-              }
-
-              return null;
-            })}
+                        {t.errorDetail && (
+                          <div className="agent-step-err-note">{t.errorDetail}</div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </details>
+            )}
 
             {dataCards.map((card) => (
               <AgentCardRenderer key={card.cardId} card={card} registry={cardRegistry} />
             ))}
 
-            {showEmptyThinking && (
-              <div
-                className="agent-status-shimmer"
-                role="status"
-                data-testid="agent-thinking-indicator"
-              >
-                <span className="agent-tools-dot" aria-hidden="true" />
-                <span>Thinking…</span>
-              </div>
-            )}
+            {streamPhase === 'waiting' && <StreamWaitingDot />}
 
-            {showSynthesizing && (
-              <div
-                className="agent-status-shimmer"
-                role="status"
-                data-testid="agent-synthesizing-indicator"
-              >
-                <span className="agent-tools-dot" aria-hidden="true" />
-                <span>Synthesizing findings…</span>
-              </div>
-            )}
-
-            {answerSegments.map((seg) => (
-              <SafeMarkdown key={seg.id} content={seg.text} />
+            {answerSegments.map((seg, idx) => (
+              <SafeMarkdown
+                key={seg.id}
+                content={seg.text}
+                isStreaming={streamPhase === 'streaming-text' && idx === answerSegments.length - 1}
+              />
             ))}
 
             {showCitationCards &&
@@ -388,16 +376,9 @@ export function AgentMessages({
         );
       })}
 
-      {needsSubmittedThinking && (
+      {needsSubmittedWaiting && (
         <div className="agent-msg agent-msg-assistant" data-role="assistant">
-          <div
-            className="agent-status-shimmer"
-            role="status"
-            data-testid="agent-thinking-indicator"
-          >
-            <span className="agent-tools-dot" aria-hidden="true" />
-            <span>Thinking…</span>
-          </div>
+          <StreamWaitingDot />
         </div>
       )}
     </>

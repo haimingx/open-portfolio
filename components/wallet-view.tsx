@@ -105,8 +105,11 @@ export function WalletView({
     return () => clearTimeout(timer);
   }, []);
 
-  // View changes only rewrite the URL without navigating, so a shared link always carries the current view.
-  const update = useCallback((next: ViewState) => window.history.replaceState(null, '', `${pathname}${serializeView(next)}`), [pathname]);
+  // View changes only rewrite the URL without navigating, so the page does not reload.
+  const update = useCallback(
+    (next: ViewState) => window.history.replaceState(null, '', `${pathname}${serializeView(next)}`),
+    [pathname],
+  );
   const select = (chain: string) => update({ ...view, chain: view.chain === chain ? null : chain });
 
   const { layers, others } = splitLayers(portfolio.chains);

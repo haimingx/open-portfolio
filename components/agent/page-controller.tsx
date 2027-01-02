@@ -15,6 +15,8 @@ import {
 } from 'react';
 import type { ActionHandlerMap } from '@/lib/agent-core/client';
 import type { FocusedEntity, PortfolioPageContext } from '@/lib/portfolio-agent/context';
+import { ENS_NAME_RE, ETH_ADDRESS_RE } from '@/lib/portfolio-pages/constants';
+import type { ResolvedPortfolioPageData } from '@/lib/portfolio-pages/resolved-types';
 import {
   CARD_STYLES,
   SECTIONS,
@@ -23,9 +25,12 @@ import {
   type ViewState,
 } from '@/lib/view-state';
 import { AgentDrawer } from './agent-drawer';
+import {
+  usePageStudio,
+  type PageStudioController,
+  type PageStudioPageSummary,
+} from './use-page-studio';
 
-const WALLET_SEGMENT_RE =
-  /^(0x[a-fA-F0-9]{40}|[a-zA-Z0-9-]{1,63}(\.[a-zA-Z0-9-]{1,63})*\.eth)$/;
 const AGENT_OPEN_STORAGE_KEY = 'op-agent-open';
 const AGENT_WIDTH_STORAGE_KEY = 'op-agent-width';
 const DESKTOP_DEFAULT_OPEN_MEDIA = '(min-width: 1280px)';
@@ -35,6 +40,19 @@ const DEFAULT_MAX_WIDTH = 460;
 export const MIN_AGENT_WIDTH = 300;
 export const MAX_AGENT_WIDTH = 880;
 export const MIN_HOST_WIDTH = 440;
+
+export function shouldCloseOnEscape(
+  isOpen: boolean,
+  options: { hasTopLayerOverlay: boolean; historyOpen: boolean },
+): { handled: boolean; closeHistory: boolean; closeDrawer: boolean } {
+  if (!isOpen || options.hasTopLayerOverlay) {
+    return { handled: false, closeHistory: false, closeDrawer: false };
+  }
+  if (options.historyOpen) {
+    return { handled: true, closeHistory: true, closeDrawer: false };
+  }
+  return { handled: true, closeHistory: false, closeDrawer: true };
+}
 
 function readStoredOpenPref(): '1' | '0' | null {
   try {
@@ -98,18 +116,42 @@ function getViewportWidth(): number {
   return window.innerWidth;
 }
 
-function subscribeDesktopDocked(cb: () => void): () => void {
+export function subscribeDesktopDocked(cb: () => void): () => void {
   const mql = window.matchMedia(DESKTOP_DOCKED_MEDIA);
   mql.addEventListener('change', cb);
   return () => mql.removeEventListener('change', cb);
 }
 
-function getIsDockedDesktop(): boolean {
+export function getIsDockedDesktop(): boolean {
   return window.matchMedia(DESKTOP_DOCKED_MEDIA).matches;
 }
 
 function isValidWalletSegment(value: unknown): value is string {
-  return typeof value === 'string' && WALLET_SEGMENT_RE.test(value.trim());
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  return ETH_ADDRESS_RE.test(trimmed) || ENS_NAME_RE.test(trimmed);
+}
+
+export function navigateWalletTarget(
+  router: { push: (href: string) => void },
+  args: Record<string, unknown>,
+): void {
+  const target = args.target as
+    | { type: 'wallet'; wallet: string }
+    | { type: 'compare'; first: string; second: string }
+    | undefined;
+  if (!target) return;
+  if (target.type === 'wallet' && isValidWalletSegment(target.wallet)) {
+    router.push(`/${encodeURIComponent(target.wallet.trim())}`);
+  } else if (
+    target.type === 'compare' &&
+    isValidWalletSegment(target.first) &&
+    isValidWalletSegment(target.second)
+  ) {
+    router.push(
+      `/${encodeURIComponent(target.first.trim())}/vs/${encodeURIComponent(target.second.trim())}`,
+    );
+  }
 }
 
 export interface FocusedPageItem {
@@ -122,7 +164,11 @@ export interface PageControllerValue {
   agentEnabled: boolean;
   isOpen: boolean;
   isStreaming: boolean;
+  isStudioRoute: boolean;
+  activePageId: string | null;
+  studio: PageStudioController;
   openAgent: (prefillPrompt?: string, options?: { focusedEntity?: FocusedEntity }) => void;
+  prefillComposer: (text: string) => void;
   closeAgent: (options?: { restoreFocus?: boolean }) => void;
   toggleAgent: () => void;
   pageContext: PortfolioPageContext;
@@ -151,6 +197,11 @@ export interface PageControllerProviderProps {
   onViewChange?: (next: ViewState) => void;
   onOpenShare?: (options?: { card?: CardStyle; story?: boolean }) => void;
   agentEnabled?: boolean;
+  defaultOpen?: boolean;
+  isStudioRoute?: boolean;
+  initialPage?: PageStudioPageSummary | null;
+  initialPreviewData?: ResolvedPortfolioPageData | null;
+  initialSessionId?: string | null;
   children: ReactNode;
 }
 
@@ -170,6 +221,11 @@ export function PageControllerProvider({
   onViewChange,
   onOpenShare,
   agentEnabled = true,
+  defaultOpen,
+  isStudioRoute = false,
+  initialPage = null,
+  initialPreviewData = null,
+  initialSessionId = null,
   children,
 }: PageControllerProviderProps) {
   const router = useRouter();
@@ -182,7 +238,7 @@ export function PageControllerProvider({
       return cached;
     };
   });
-  const defaultOpenOnWallet = useSyncExternalStore(
+  const defaultOpenDesktop = useSyncExternalStore(
     noopSubscribe,
     initialDefaultSnapshot,
     () => false,
@@ -193,9 +249,12 @@ export function PageControllerProvider({
   const [isResizing, setIsResizing] = useState(false);
 
   const [manualOpen, setManualOpen] = useState<boolean | null>(null);
-  const isOpen =
-    agentEnabled && (manualOpen ?? (pageContext.pageType === 'wallet' && defaultOpenOnWallet));
+  const shouldDefaultOpen =
+    defaultOpen ?? (pageContext.pageType === 'wallet' || isStudioRoute);
+
+  const isOpen = agentEnabled && (manualOpen ?? (shouldDefaultOpen && defaultOpenDesktop));
   const isOpenRef = useRef(isOpen);
+
   const [streamingState, setStreamingState] = useState(false);
   const isStreaming = agentEnabled && streamingState;
   const [autoFocusNonce, setAutoFocusNonce] = useState(0);
@@ -214,6 +273,22 @@ export function PageControllerProvider({
   );
   const currentWidth = clampAgentWidth(userWidth ?? defaultWidth, viewportWidth);
 
+  const studio = usePageStudio({
+    initialPage,
+    initialPreviewData,
+    onActivePageDeleted: () => {
+      if (isStudioRoute) {
+        const primary = initialPage?.primaryAddress;
+        router.push(primary ? `/${encodeURIComponent(primary)}` : '/');
+      }
+    },
+  });
+
+  const studioLoadPageRef = useRef(studio.loadPage);
+  const studioExpandInlineRef = useRef(studio.expandInlinePreview);
+  const studioRefreshPagesRef = useRef(studio.refreshPagesList);
+  const studioActivePageIdRef = useRef(studio.activePageId);
+
   const handleResizeWidth = useCallback((nextWidth: number, commit: boolean) => {
     const clamped = clampAgentWidth(nextWidth, document.documentElement.clientWidth);
     setCustomWidth(clamped);
@@ -226,27 +301,48 @@ export function PageControllerProvider({
     clearStoredAgentWidth();
     setCustomWidth(null);
   }, []);
+
   const [pendingPrompt, setPendingPrompt] = useState<{
     text: string;
     focusedEntity?: FocusedEntity;
     nonce: number;
   } | null>(null);
+  const [composerPrefill, setComposerPrefill] = useState<{
+    text: string;
+    nonce: number;
+  } | null>(null);
   const askButtonRef = useRef<HTMLButtonElement | null>(null);
   const nonceRef = useRef(0);
 
-  // Keep latest mutable view props in refs updated via effect so action handlers stay stable.
   const viewRef = useRef(view);
   const chainsRef = useRef(availableChains);
   const onViewChangeRef = useRef(onViewChange);
   const onOpenShareRef = useRef(onOpenShare);
+  const isStudioRouteRef = useRef(isStudioRoute);
 
   useEffect(() => {
     isOpenRef.current = isOpen;
+    studioLoadPageRef.current = studio.loadPage;
+    studioExpandInlineRef.current = studio.expandInlinePreview;
+    studioRefreshPagesRef.current = studio.refreshPagesList;
+    studioActivePageIdRef.current = studio.activePageId;
     viewRef.current = view;
     chainsRef.current = availableChains;
     onViewChangeRef.current = onViewChange;
     onOpenShareRef.current = onOpenShare;
-  }, [isOpen, view, availableChains, onViewChange, onOpenShare]);
+    isStudioRouteRef.current = isStudioRoute;
+  }, [
+    isOpen,
+    studio.loadPage,
+    studio.expandInlinePreview,
+    studio.refreshPagesList,
+    studio.activePageId,
+    view,
+    availableChains,
+    onViewChange,
+    onOpenShare,
+    isStudioRoute,
+  ]);
 
   const openAgent = useCallback(
     (prefillPrompt?: string, options?: { focusedEntity?: FocusedEntity }) => {
@@ -266,6 +362,17 @@ export function PageControllerProvider({
     [agentEnabled],
   );
 
+  const prefillComposer = useCallback(
+    (text: string) => {
+      if (!agentEnabled) return;
+      setManualOpen(true);
+      writeStoredOpenPref(true);
+      nonceRef.current += 1;
+      setComposerPrefill({ text, nonce: nonceRef.current });
+    },
+    [agentEnabled],
+  );
+
   const closeAgent = useCallback((options?: { restoreFocus?: boolean }) => {
     setManualOpen(false);
     writeStoredOpenPref(false);
@@ -277,21 +384,45 @@ export function PageControllerProvider({
 
   const toggleAgent = useCallback(() => {
     if (!agentEnabled) return;
-    const next = !isOpenRef.current;
-    setManualOpen(next);
-    writeStoredOpenPref(next);
-    if (next) {
+    if (isOpenRef.current) {
+      setManualOpen(false);
+      writeStoredOpenPref(false);
+      setPendingPrompt(null);
+    } else {
+      setManualOpen(true);
+      writeStoredOpenPref(true);
       setAutoFocusNonce((n) => n + 1);
     }
   }, [agentEnabled]);
+
+  const handleExpandToChat = useCallback(
+    (sessionId?: string | null) => {
+      const trimmed = sessionId?.trim();
+      router.push(trimmed ? `/chat/${encodeURIComponent(trimmed)}` : '/chat');
+    },
+    [router],
+  );
 
   const consumePendingPrompt = useCallback(() => {
     setPendingPrompt(null);
   }, []);
 
+  const consumeComposerPrefill = useCallback(() => {
+    setComposerPrefill(null);
+  }, []);
+
   const registerAskButton = useCallback((node: HTMLButtonElement | null) => {
     askButtonRef.current = node;
   }, []);
+
+  const handleNavigateStudioInPlace = useCallback(
+    (slug: string) => {
+      const trimmed = slug.trim();
+      if (!trimmed) return;
+      router.push(`/folio/${encodeURIComponent(trimmed)}/edit`);
+    },
+    [router],
+  );
 
   // Global keyboard shortcut: Cmd/Ctrl+K toggles the Assistant panel when enabled.
   useEffect(() => {
@@ -346,7 +477,6 @@ export function PageControllerProvider({
             nextHidden.delete(item as SectionId);
           }
         }
-        // Always leave at least one section visible.
         if (nextHidden.size >= SECTIONS.length) return;
         updateView({
           ...currentView,
@@ -358,7 +488,6 @@ export function PageControllerProvider({
         const kind = args.kind === 'position' ? 'position' : 'token';
         const key = typeof args.key === 'string' ? args.key.trim() : '';
         if (!key) return;
-        // Auto-unhide the target section if the user currently has it hidden so highlighting never silently fails.
         const sectionId: SectionId = kind === 'position' ? 'positions' : 'tokens';
         const currentView = viewRef.current;
         const updateView = onViewChangeRef.current;
@@ -372,24 +501,7 @@ export function PageControllerProvider({
         setFocusedItem({ kind, key, nonce: nonceRef.current });
       },
 
-      ui_navigate: (args) => {
-        const target = args.target as
-          | { type: 'wallet'; wallet: string }
-          | { type: 'compare'; first: string; second: string }
-          | undefined;
-        if (!target) return;
-        if (target.type === 'wallet' && isValidWalletSegment(target.wallet)) {
-          router.push(`/${encodeURIComponent(target.wallet.trim())}`);
-        } else if (
-          target.type === 'compare' &&
-          isValidWalletSegment(target.first) &&
-          isValidWalletSegment(target.second)
-        ) {
-          router.push(
-            `/${encodeURIComponent(target.first.trim())}/vs/${encodeURIComponent(target.second.trim())}`,
-          );
-        }
-      },
+      ui_navigate: (args) => navigateWalletTarget(router, args),
 
       ui_open_share: (args) => {
         const card = CARD_STYLES.includes(args.card as CardStyle)
@@ -409,8 +521,39 @@ export function PageControllerProvider({
         }
         onOpenShareRef.current?.({ card, story });
       },
+
+      ui_open_page_studio: (args) => {
+        const action = args.action === 'close' ? 'close' : 'open';
+        if (action === 'close') return;
+        const pageId = typeof args.pageId === 'string' ? args.pageId.trim() : '';
+        const slug = typeof args.slug === 'string' ? args.slug.trim() : '';
+        if (!pageId) return;
+
+        if (isStudioRouteRef.current) {
+          if (studioActivePageIdRef.current && studioActivePageIdRef.current !== pageId && slug) {
+            router.push(`/folio/${encodeURIComponent(slug)}/edit`);
+            return;
+          }
+          void studioLoadPageRef.current(pageId);
+          return;
+        }
+
+        // On explorer: expand inline preview card & sync active draft + Folios list.
+        void studioLoadPageRef.current(pageId);
+        studioExpandInlineRef.current(pageId, { forceRefresh: true });
+        void studioRefreshPagesRef.current();
+      },
     }),
     [router],
+  );
+
+  // Merge live Studio draft into pageContext so manual Studio edits are visible to the LLM on the next turn.
+  const effectivePageContext = useMemo<PortfolioPageContext>(
+    () =>
+      studio.activePageDraft
+        ? { ...pageContext, activePageDraft: studio.activePageDraft }
+        : pageContext,
+    [pageContext, studio.activePageDraft],
   );
 
   const value = useMemo<PageControllerValue>(
@@ -418,17 +561,33 @@ export function PageControllerProvider({
       agentEnabled,
       isOpen,
       isStreaming,
+      isStudioRoute,
+      activePageId: studio.activePageId,
+      studio,
       openAgent,
+      prefillComposer,
       closeAgent,
       toggleAgent,
-      pageContext,
+      pageContext: effectivePageContext,
       focusedItem,
       registerAskButton,
     }),
-    [agentEnabled, isOpen, isStreaming, openAgent, closeAgent, toggleAgent, pageContext, focusedItem, registerAskButton],
+    [
+      agentEnabled,
+      isOpen,
+      isStreaming,
+      isStudioRoute,
+      studio,
+      openAgent,
+      prefillComposer,
+      closeAgent,
+      toggleAgent,
+      effectivePageContext,
+      focusedItem,
+      registerAskButton,
+    ],
   );
 
-  // Pass user preference to CSS, where clamp() enforces [300px, min(880px, 100% - 440px)] synchronously without resize flash.
   const shellWidthStyle = useMemo<CSSProperties | undefined>(
     () =>
       userWidth !== null ? ({ '--agent-user-w': `${userWidth}px` } as CSSProperties) : undefined,
@@ -447,12 +606,19 @@ export function PageControllerProvider({
           <AgentDrawer
             open={isOpen}
             isOverlay={isOverlay}
+            isStudioRoute={isStudioRoute}
+            initialSessionId={initialSessionId}
             autoFocusNonce={autoFocusNonce}
-            pageContext={pageContext}
+            pageContext={effectivePageContext}
             actionHandlers={actionHandlers}
             pendingPrompt={pendingPrompt}
             onConsumePendingPrompt={consumePendingPrompt}
+            composerPrefill={composerPrefill}
+            onConsumeComposerPrefill={consumeComposerPrefill}
             onClose={closeAgent}
+            onExpandToChat={handleExpandToChat}
+            onNavigateStudioInPlace={handleNavigateStudioInPlace}
+            studio={studio}
             onStreamingChange={setStreamingState}
             currentWidth={currentWidth}
             minWidth={MIN_AGENT_WIDTH}
