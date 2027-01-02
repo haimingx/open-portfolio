@@ -6,8 +6,8 @@ import { ChainLogo, ChainPile } from '@/components/logo';
 import { cardRamp } from '@/lib/card';
 import { countChains, formatDay, formatMoney } from '@/lib/format';
 import type { Others } from '@/lib/portfolio';
-import type { ResolvedChainStrataBlock } from '@/lib/portfolio-pages/resolve';
-import type { PagePalette } from '@/lib/portfolio-pages/spec';
+import type { PagePalette } from '@/lib/portfolio-pages/constants';
+import type { ResolvedChainStrataBlock } from '@/lib/portfolio-pages/resolved-types';
 import { BlockFrame, formatChainName, STRATA_STEPS, type BlockDensity } from './primitives';
 
 export interface ChainStrataBarItem {
@@ -212,14 +212,15 @@ export function ChainStrataBlock({
           className="pb-strata-seamless"
           data-block-type="chain-strata"
           data-block-id={block.id}
+          data-studio-block={studioControls ? 'true' : undefined}
         >
-          {studioControls && <div className="pb-seamless-studio-bar">{studioControls}</div>}
           <StoryLayers
             story={story}
             card={palette}
             entering={false}
             ariaLabel={block.title ?? 'Wallet history by year'}
           />
+          {studioControls}
         </div>
       );
     }
@@ -227,15 +228,14 @@ export function ChainStrataBlock({
     return (
       <BlockFrame
         density={density}
-        layout="full"
-        title={block.title}
+        title={block.title ?? 'Wallet History'}
         meta={`On-chain since ${formatDay(story.since)}`}
         ariaLabel={block.title ?? 'Wallet history by year'}
         blockType="chain-strata"
         blockId={block.id}
         studioControls={studioControls}
       >
-        <div className="pb-strata-bleed">
+        <div className="pb-mid-strata">
           <StoryLayers
             story={story}
             card={palette}
@@ -300,8 +300,8 @@ export function ChainStrataBlock({
         className="pb-strata-seamless"
         data-block-type="chain-strata"
         data-block-id={block.id}
+        data-studio-block={studioControls ? 'true' : undefined}
       >
-        {studioControls && <div className="pb-seamless-studio-bar">{studioControls}</div>}
         <Layers
           layers={layers}
           others={others}
@@ -310,6 +310,7 @@ export function ChainStrataBlock({
           onSelect={onSelectChain}
           ariaLabel={block.title ?? 'Portfolio by chain'}
         />
+        {studioControls}
       </div>
     );
   }
@@ -317,15 +318,15 @@ export function ChainStrataBlock({
   return (
     <BlockFrame
       density={density}
-      layout="full"
-      title={block.title}
+      title={block.title ?? 'Chain Allocation'}
+      subtotal={formatMoney(block.totalUsd)}
       meta={countChains(block.chains.length)}
       ariaLabel={block.title ?? 'Portfolio by chain'}
       blockType="chain-strata"
       blockId={block.id}
       studioControls={studioControls}
     >
-      <div className="pb-strata-bleed">
+      <div className="pb-mid-strata">
         <Layers
           layers={layers}
           others={others}

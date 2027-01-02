@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { Amount } from '@/components/amount';
+import { TokenLogo } from '@/components/logo';
 import { Money } from '@/components/money';
 import { Price } from '@/components/price';
 import { formatCompactMoney, formatMoney } from '@/lib/format';
@@ -59,7 +60,7 @@ export interface HoldingsTableBlockProps {
 
 /**
  * @container-responsive token & DeFi position ledger shared directly between
- * Assistant HoldingsListCard (density="card") and /p/[slug] / Studio pages (density="page").
+ * Assistant HoldingsListCard (density="card") and /folio/[slug] / Folio editor pages (density="page").
  */
 export function HoldingsTableBlock({
   id,
@@ -142,7 +143,7 @@ export function HoldingsTableBlock({
             const inner = (
               <>
                 <span className="agent-card-entity">
-                  <AssetBadge logoUrl={t.logoUrl} label={t.symbol} size={20} />
+                  <TokenLogo src={t.logoUrl} symbol={t.symbol} size={20} />
                   <span className="agent-card-entity-text">
                     <span className="agent-card-strong">{t.symbol}</span>
                     {!unpriced && typeof t.sharePct === 'number' && t.sharePct > 0 && (
@@ -263,7 +264,7 @@ export function HoldingsTableBlock({
                   <tr key={t.key}>
                     <td>
                       <span className="asset">
-                        <AssetBadge logoUrl={t.logoUrl} label={t.symbol} size={24} />
+                        <TokenLogo src={t.logoUrl} symbol={t.symbol} size={24} />
                         <span className="text">
                           <span className="strong">{t.symbol}</span>
                           {chainSub && <span className="sub">{chainSub}</span>}

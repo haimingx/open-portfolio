@@ -1,11 +1,18 @@
 import 'server-only';
 
 import { z } from 'zod';
-import { applySetCookieHeaders } from '@/lib/agent-identity';
-import { resolveWalletRoute } from '@/lib/wallet-route';
+import { applySetCookieHeaders, resolveAnonymousPageActor } from '@/lib/agent-identity';
 import {
-  MAX_PAGE_WALLETS,
-  MAX_PATCH_OPS,
+  assertSameOrigin,
+  checkPageMutationRateLimit,
+  checkPagePublishRateLimit,
+  extractClientIp,
+} from '@/lib/agent-rate-limit';
+import { ChaintableError } from '@/lib/chaintable';
+import { resolveWalletRoute } from '@/lib/wallet-route';
+import { MAX_PAGE_WALLETS, MAX_PATCH_OPS } from './constants';
+import { resolvePortfolioPageData } from './resolve';
+import {
   PagePatchOpSchema,
   PageSpecV1Schema,
   PageThemeSchema,
@@ -32,6 +39,7 @@ export interface SerializedPortfolioPage {
   isTemplate: boolean;
   publishedAt: string | null;
   expiresAt: string | null;
+  deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -51,6 +59,7 @@ export function serializePortfolioPage(record: PortfolioPageRecord): SerializedP
     isTemplate: record.isTemplate,
     publishedAt: record.publishedAt,
     expiresAt: record.expiresAt,
+    deletedAt: record.deletedAt,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -162,20 +171,20 @@ export const CreatePageRequestSchema = z
   .object({
     sourceSessionId: z.string().trim().min(1).max(128).nullable().optional(),
     templateId: z.enum(PAGE_TEMPLATE_IDS).optional(),
-    wallets: z.array(RawWalletInputSchema).min(1).max(MAX_PAGE_WALLETS).optional(),
+    wallets: z.array(RawWalletInputSchema).min(0).max(MAX_PAGE_WALLETS).optional(),
     title: z.string().trim().min(1).max(80).optional(),
     subtitle: z.string().trim().max(180).optional(),
     narrativeMarkdown: z.string().trim().min(1).max(2400).optional(),
     theme: PageThemeSchema.partial().optional(),
     spec: z
       .object({
-        wallets: z.array(RawWalletInputSchema).min(1).max(MAX_PAGE_WALLETS),
+        wallets: z.array(RawWalletInputSchema).min(0).max(MAX_PAGE_WALLETS).default([]),
       })
       .passthrough()
       .optional(),
   })
-  .refine((body) => Boolean(body.spec || (body.templateId && body.wallets?.length)), {
-    message: 'Provide either spec or templateId with wallets.',
+  .refine((body) => Boolean(body.spec || body.templateId), {
+    message: 'Provide either spec or templateId.',
   });
 
 const RawUpsertWalletOpSchema = z
@@ -199,7 +208,7 @@ export const PatchPageRequestSchema = z
     ops: z.array(RawPatchOpSchema).min(1).max(MAX_PATCH_OPS).optional(),
     spec: z
       .object({
-        wallets: z.array(RawWalletInputSchema).min(1).max(MAX_PAGE_WALLETS),
+        wallets: z.array(RawWalletInputSchema).min(0).max(MAX_PAGE_WALLETS).default([]),
       })
       .passthrough()
       .optional(),
@@ -210,7 +219,18 @@ export const PatchPageRequestSchema = z
 
 export async function resolveWalletInputs(
   inputs: readonly RawWalletInput[],
+  options?: {
+    sanitizeId?: (raw: string | undefined) => string | undefined;
+    sanitizeLabel?: (
+      rawLabel: string | undefined,
+      address: string,
+      ensName: string | null,
+    ) => string | undefined;
+  },
 ): Promise<{ ok: true; wallets: PageWallet[] } | { ok: false; error: string }> {
+  if (inputs.length === 0) {
+    return { ok: true, wallets: [] };
+  }
   const resolved = await Promise.all(
     inputs.map(async (entry, idx) => {
       const target = (entry.address ?? entry.wallet ?? '').trim();
@@ -218,15 +238,19 @@ export async function resolveWalletInputs(
       if (!route) {
         return { ok: false as const, error: `Could not resolve wallet "${target}".` };
       }
-      const id = entry.id ?? `w${idx + 1}`;
+      const id = (options?.sanitizeId ? options.sanitizeId(entry.id) : entry.id) ?? `w${idx + 1}`;
+      const lower = route.address.toLowerCase();
       const ensName = route.name ?? entry.ensName ?? null;
+      const label = options?.sanitizeLabel
+        ? options.sanitizeLabel(entry.label, lower, ensName)
+        : entry.label;
       return {
         ok: true as const,
         wallet: {
           id,
-          address: route.address,
+          address: lower,
           ...(ensName !== null ? { ensName } : {}),
-          ...(entry.label ? { label: entry.label } : {}),
+          ...(label ? { label } : {}),
         },
       };
     }),
@@ -243,10 +267,74 @@ export async function resolveWalletInputs(
   };
 }
 
+export interface OwnedPageMutationContext {
+  id: string;
+  anonId: string;
+}
+
+/**
+ * Shared guard for owner-scoped `/api/pages/[id]*` mutation routes:
+ * enforces same-origin, non-empty page ID, existing anonymous owner cookie, and rate limit.
+ */
+export async function guardOwnedPageMutation(
+  request: Request,
+  rawId: string | undefined,
+  options?: { rateLimit?: 'mutation' | 'publish' },
+): Promise<{ ok: true; ctx: OwnedPageMutationContext } | { ok: false; response: Response }> {
+  if (!assertSameOrigin(request)) {
+    return { ok: false, response: jsonNoStore({ error: 'Forbidden cross-origin request' }, 403) };
+  }
+
+  const id = rawId?.trim() ?? '';
+  if (!id) {
+    return { ok: false, response: pageNotFoundResponse() };
+  }
+
+  const actor = resolveAnonymousPageActor(request, { issueAnonIfMissing: false });
+  if (!actor.anonId) {
+    return { ok: false, response: pageNotFoundResponse() };
+  }
+
+  const limiter =
+    options?.rateLimit === 'publish' ? checkPagePublishRateLimit : checkPageMutationRateLimit;
+  const rateLimit = await limiter({
+    ip: extractClientIp(request),
+    actorKey: `a:${actor.anonId}`,
+  });
+  if (!rateLimit.allowed) {
+    return { ok: false, response: pageRateLimitedResponse(rateLimit.retryAfterSec) };
+  }
+
+  return { ok: true, ctx: { id, anonId: actor.anonId } };
+}
+
+/**
+ * Serializes a page record and optionally resolves its live preview payload with uniform error handling.
+ */
+export async function respondWithOptionalPreview(
+  page: PortfolioPageRecord,
+  includePreview: boolean,
+  logContext: string,
+): Promise<Response> {
+  if (!includePreview) {
+    return jsonNoStore({ page: serializePortfolioPage(page) }, 200);
+  }
+  try {
+    const previewData = await resolvePortfolioPageData(page.spec);
+    return jsonNoStore({ page: serializePortfolioPage(page), previewData }, 200);
+  } catch (error) {
+    if (error instanceof ChaintableError && error.status === 429) {
+      return jsonNoStore({ error: 'Upstream data rate limited. Try again shortly.' }, 429);
+    }
+    console.error(`open-portfolio: ${logContext} failed`, error);
+    return jsonNoStore({ error: 'Unable to load live portfolio preview data.' }, 502);
+  }
+}
+
 export async function resolveRawSpec(
-  rawSpec: { wallets: RawWalletInput[]; [key: string]: unknown },
+  rawSpec: { wallets?: RawWalletInput[]; [key: string]: unknown },
 ): Promise<{ ok: true; spec: PageSpecV1 } | { ok: false; errors: string[] }> {
-  const walletResult = await resolveWalletInputs(rawSpec.wallets);
+  const walletResult = await resolveWalletInputs(rawSpec.wallets ?? []);
   if (!walletResult.ok) {
     return { ok: false, errors: [walletResult.error] };
   }

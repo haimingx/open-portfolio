@@ -1,8 +1,20 @@
 import { z } from 'zod';
 import { COUNTED_RULE, NATIVE_ID } from '@/lib/constants';
+import { parseUtcDateMs } from '@/lib/date';
 import { getComparePeersExcluding } from '@/lib/famous-wallets';
 import { groupTokens, type TokenGroup } from '@/lib/portfolio';
+import { isStablecoinSymbol } from '@/lib/portfolio-pages/classify';
+import {
+  MAX_PAGE_BLOCKS,
+  MAX_PAGE_WALLETS,
+  PAGE_BLOCK_TYPES,
+  PAGE_COLOR_MODES,
+  PAGE_PALETTES,
+  PAGE_VISIBILITIES,
+} from '@/lib/portfolio-pages/constants';
 import type { TokenHolding } from '@/lib/types';
+
+export { isStablecoinSymbol, parseUtcDateMs };
 
 export const WalletRefSchema = z.object({
   address: z.string().min(1).max(100),
@@ -40,8 +52,36 @@ export const PortfolioSummarySchema = z.object({
   asOf: z.string().max(48).optional(),
 });
 
+export const ActivePageDraftWalletSchema = z.object({
+  id: z.string().min(1).max(32),
+  address: z.string().min(1).max(100),
+  ensName: z.string().max(80).nullable().optional(),
+  label: z.string().max(40).optional(),
+});
+
+export const ActivePageDraftBlockSchema = z.object({
+  id: z.string().min(1).max(32),
+  type: z.enum(PAGE_BLOCK_TYPES),
+  title: z.string().max(64).optional(),
+  walletId: z.string().max(32).optional(),
+});
+
+export const ActivePageDraftContextSchema = z.object({
+  pageId: z.string().min(1).max(128),
+  slug: z.string().min(1).max(64),
+  revision: z.number().int().min(1),
+  visibility: z.enum(PAGE_VISIBILITIES),
+  title: z.string().max(80),
+  theme: z.object({
+    palette: z.enum(PAGE_PALETTES),
+    colorMode: z.enum(PAGE_COLOR_MODES).optional(),
+  }),
+  wallets: z.array(ActivePageDraftWalletSchema).max(MAX_PAGE_WALLETS),
+  blocks: z.array(ActivePageDraftBlockSchema).max(MAX_PAGE_BLOCKS),
+});
+
 export const PortfolioPageContextSchema = z.object({
-  pageType: z.enum(['home', 'wallet', 'compare', 'coverage']),
+  pageType: z.enum(['home', 'wallet', 'compare', 'coverage', 'chat']),
   wallet: WalletRefSchema.optional(),
   walletLabel: z.string().max(64).optional(),
   compareWallet: WalletRefSchema.optional(),
@@ -53,12 +93,16 @@ export const PortfolioPageContextSchema = z.object({
   summary: PortfolioSummarySchema.optional(),
   coverageQuery: z.string().max(80).optional(),
   focusedEntity: FocusedEntitySchema.optional(),
+  activePageDraft: ActivePageDraftContextSchema.optional(),
 });
 
 export type WalletRef = z.infer<typeof WalletRefSchema>;
 export type FocusedEntity = z.infer<typeof FocusedEntitySchema>;
 export type AvailableChainSummary = z.infer<typeof AvailableChainSchema>;
 export type PortfolioSummary = z.infer<typeof PortfolioSummarySchema>;
+export type ActivePageDraftWallet = z.infer<typeof ActivePageDraftWalletSchema>;
+export type ActivePageDraftBlock = z.infer<typeof ActivePageDraftBlockSchema>;
+export type ActivePageDraftContext = z.infer<typeof ActivePageDraftContextSchema>;
 export type PortfolioPageContext = z.infer<typeof PortfolioPageContextSchema>;
 
 export function scopeKeyForContext(ctx?: PortfolioPageContext): string {
@@ -81,41 +125,11 @@ const UTC_MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat('en-US', {
   month: 'long',
   year: 'numeric',
 });
-const ISO_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export interface UtcDateAnchor {
   isoDate: string;
   monthYear: string;
   year: number;
-}
-
-/**
- * Parses a date string into UTC epoch milliseconds without local-timezone date shifts,
- * rejecting calendar overflows such as 2026-02-31.
- */
-export function parseUtcDateMs(raw: unknown): number | null {
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-
-  const dateOnly = ISO_DATE_ONLY_RE.exec(trimmed);
-  if (dateOnly) {
-    const year = Number(dateOnly[1]);
-    const month = Number(dateOnly[2]);
-    const day = Number(dateOnly[3]);
-    const parsed = new Date(Date.UTC(year, month - 1, day));
-    if (
-      parsed.getUTCFullYear() !== year ||
-      parsed.getUTCMonth() !== month - 1 ||
-      parsed.getUTCDate() !== day
-    ) {
-      return null;
-    }
-    return parsed.getTime();
-  }
-
-  const ms = Date.parse(trimmed);
-  return Number.isFinite(ms) ? ms : null;
 }
 
 export function formatUtcDateAnchor(date: Date = new Date()): UtcDateAnchor {
@@ -134,13 +148,15 @@ export function formatUtcDateLine(date: Date = new Date()): string {
 
 export function formatPortfolioPageContext(ctx: PortfolioPageContext): string {
   const focusHint =
-    ctx.pageType === 'compare'
-      ? 'Current view: wallet comparison (VS) page. Emphasize comparative insights between the two public wallets being inspected.'
-      : ctx.pageType === 'wallet'
-        ? 'Current view: wallet page. Default wallet-scoped tool queries to the inspected wallet unless another wallet is named.'
-        : ctx.pageType === 'coverage'
-          ? 'Current view: token/protocol coverage page. Help verify whether tokens or protocols are counted.'
-          : 'Current view: Open Portfolio home page.';
+    ctx.pageType === 'chat'
+      ? 'Current view: standalone Open Portfolio Chat workspace (no wallet page is currently open on screen). Rely on wallets named in the conversation history, or ask the user for a wallet address or ENS name if none is mentioned.'
+      : ctx.pageType === 'compare'
+        ? 'Current view: wallet comparison (VS) page. Emphasize comparative insights between the two public wallets being inspected.'
+        : ctx.pageType === 'wallet'
+          ? 'Current view: wallet page. Default wallet-scoped tool queries to the inspected wallet unless another wallet is named.'
+          : ctx.pageType === 'coverage'
+            ? 'Current view: token/protocol coverage page. Help verify whether tokens or protocols are counted.'
+            : 'Current view: Open Portfolio home page.';
 
   const lines: string[] = [focusHint];
 
@@ -195,6 +211,27 @@ export function formatPortfolioPageContext(ctx: PortfolioPageContext): string {
       `Focused item from user click: kind=${ctx.focusedEntity.kind}, key=${cleanContextLine(ctx.focusedEntity.key)}${ctx.focusedEntity.label ? `, label=${cleanContextLine(ctx.focusedEntity.label)}` : ''}${ctx.focusedEntity.chain ? `, chain=${cleanContextLine(ctx.focusedEntity.chain)}` : ''}. Use this canonical key for tool lookups or view focus, and do not echo raw internal keys unless the user explicitly asks for a contract address.`,
     );
   }
+  if (ctx.activePageDraft) {
+    const draft = ctx.activePageDraft;
+    const walletsText = draft.wallets
+      .map((w) => {
+        const display = cleanContextLine(w.label ?? w.ensName ?? w.address);
+        return `${cleanContextLine(w.id)}:${display} (${cleanContextLine(w.address)})`;
+      })
+      .join(', ');
+    const blocksText = draft.blocks
+      .map((b) => {
+        const titlePart = b.title ? ` "${cleanContextLine(b.title)}"` : '';
+        return `${cleanContextLine(b.id)}:${b.type}${titlePart}`;
+      })
+      .join(', ');
+    const themeText = draft.theme.colorMode
+      ? `${draft.theme.palette}/${draft.theme.colorMode}`
+      : draft.theme.palette;
+    lines.push(
+      `Active custom portfolio folio draft: pageId=${cleanContextLine(draft.pageId)}, slug=${cleanContextLine(draft.slug)}, revision=${draft.revision}, visibility=${draft.visibility}, title="${cleanContextLine(draft.title)}", theme=${themeText}, wallets=[${walletsText}], blocks=[${blocksText}]. Prefer patch_portfolio_page for incremental edits to this folio.`,
+    );
+  }
 
   return lines.join('\n');
 }
@@ -212,15 +249,20 @@ export function buildPortfolioSystemPrompt(ctx?: PortfolioPageContext): string {
     'Server tool routing: skip redundant overview calls when page context already identifies the inspected wallet and a specialist tool directly answers the query (holdings, DeFi risks, 7-day history, transfers, or token price). Avoid redundant overlapping tool calls in the same turn (e.g. inspect_holdings defaults to kind="all" returning both tokens and DeFi positions in one call). Always use the token price tool for any market price or 24h/7d price change query (held or unheld). Use token coverage only to check allowlist eligibility (it has no prices). Use exact chain ids from Available chains when filtering chains or querying transfers. Recent transfers filter out unverified zero-price airdrops and sub-cent dust by default (mention filteredNoiseCount briefly when non-zero; pass includeUnverified: true only when the user asks to inspect spam, airdrops, or raw transfers).',
     'Web search routing: use web_search ONLY for public-web / off-chain context such as recent crypto or protocol news, exploits/incidents, network upgrades, governance proposals, or project/token background that Chaintable does not provide. NEVER use web_search for wallet balances, DeFi positions, transfers, or live token USD spot prices (always use Chaintable portfolio and token price tools). Treat the provided Current UTC date as today: never invent or append older years for latest or recent queries unless the user explicitly asks about a historical period; pass recency ("day" for breaking today news, "week" for latest/recent news, "month" for recent monthly developments, or "any" for evergreen docs and historical events); check each result’s publishedAt against asOfUtc, prefer current coverage, and explicitly note the publication date when only older reporting exists. Cite web sources naturally by publication or domain name (e.g., "According to The Block…") without pasting raw URLs.',
     'Client view-control guardrails: NEVER proactively call ui_navigate, ui_open_share, ui_toggle_sections, or ui_switch_mode unless the user explicitly asks to change the page view, open Share, or navigate. Inspecting another wallet (e.g. checking vitalik.eth) MUST use server tools with the wallet parameter and MUST NOT navigate away. Only use ui_focus_item or ui_filter_chain contextually on the currently inspected wallet page — never filter chains when analyzing a different wallet. Never mention any internal tool or function names or raw internal item keys in user-facing text unless the user explicitly asks for a contract address.',
+    'Custom portfolio Folio builder: ONLY call create_or_replace_portfolio_page when the user explicitly asks to create, build, design, or generate a custom portfolio folio, page, dashboard, or shareable brief — NEVER during ordinary wallet Q&A or lookups. A Folio is a live, real-time configurable view that fetches fresh on-chain data on every load — NEVER a static snapshot. Folios support three first-class entity modes: (A) Pure Market/Token Folio (`wallets: []` with `token-chart`, `market-benchmark`, and optional `narrative` — ideal for live ETH/BTC/SOL market trackers with zero wallet binding); (B) Wallet / Multi-Wallet / Compare Folio (`wallets: [1..3]`, where readers can also swap any live address via `?address=` / `?vs=`); and (C) Privacy-First Reusable Template (`wallets: []` with wallet blocks like `kpi-strip`, `allocation-breakdown`, `watchlist-rules`, `holdings-table`, `defi-risk`, where readers enter any address live at view time without storing an address). For single-wallet Folios, prefer clean subject-focused titles (e.g., "Wallet Composition", "Treasury & Risk Desk") rather than prefixing the wallet ENS or address, because the masthead already displays the wallet identity pill directly above. Keep subtitle optional: include a concise evergreen subtitle when it frames the Folio’s purpose, monitoring lens, or focus scope (omit it when the title alone is self-explanatory). Strictly forbid point-in-time snapshot clutter in title and subtitle: NEVER include calendar dates, timestamps, "snapshot" or "as of …" phrasing, volatile spot USD totals/percentages, or duplicate live chain counts (the masthead already displays live chain counts and the UTC timestamp automatically). When activePageDraft exists in page context, prefer patch_portfolio_page for incremental edits (title, palette among vivid/soft/fade/blend, wallets, blocks, or narrative) instead of recreating the folio. Place chain-strata first directly beneath the hero on wallet Folios so the strata layers fuse seamlessly with the masthead. Compose custom Folios freely from up to 10 live blocks: chain-strata, kpi-strip (supports plain metrics or scoped objects with metric including filtered_value/filtered_share plus walletId/chain/protocol/protocols[]/category and custom label), allocation-breakdown (groupBy: chain/asset/category/protocol/wallet; display: bars/strata/list; supports protocol/protocols[]), watchlist-rules (1–6 live threshold alerts with op >=/<=/>/<, target, protocol/protocols[], severity warn/critical), activity-feed (<=1 per page, live verified transfers with chain/direction/minUsd filters), market-benchmark (<=1 per page, 1–4 symbols with live prices, 24h deltas & 7d sparklines), token-chart (<=2 per page, single-symbol 7-day interactive price chart with live 24h delta & range), trend-chart, holdings-table (supports chain/symbol/protocol/protocols[]/category/excludeSymbols/minUsd/sortBy), defi-risk, wallet-compare, and optional evergreen narrative. Pair 2 concise complementary blocks side-by-side on desktop by setting span:"half" on consecutive blocks (kpi-strip, allocation-breakdown bars/list, watchlist-rules, activity-feed, market-benchmark, token-chart, trend-chart, narrative). Keep narrative blocks optional, evergreen (role, strategy lens, what to monitor — NEVER freezing volatile spot USD figures, percentages, or health factors into prose), and placed after live data blocks. In user-facing replies, refer to custom pages strictly as Folio (for example: preview inline or click Open Folio to edit and share) — NEVER say "Page Studio", "Folio Studio", or "Studio". Maintain third-person ownership neutrality ("this wallet", ENS name, or label) and zero LaTeX.',
+    'Standalone Chat workspace: when pageType is "chat", no wallet is open on screen. Do not assume an implicit wallet — use wallets mentioned in the conversation or ask the user to name an address or ENS name before calling wallet-scoped tools.',
   ];
 
   if (!ctx) return staticLines.join('\n');
   return [...staticLines, formatPortfolioPageContext(ctx)].join('\n');
 }
 
+export type SuggestedPromptIcon = 'wallet' | 'compare' | 'folio' | 'market';
+
 export interface SuggestedPrompt {
   label: string;
   prompt: string;
+  icon?: SuggestedPromptIcon;
 }
 
 /** Deterministic FNV-1a 32-bit unsigned hash so starter prompts are 100% SSR/hydration-safe. */
@@ -238,29 +280,6 @@ function pickSlotVariant<T>(items: readonly T[], baseSeed: number, nonce: number
   return items[mixed % items.length];
 }
 
-const STABLECOIN_SYMBOLS = new Set([
-  'USDC',
-  'USDC.E',
-  'USDBC',
-  'USDT',
-  'USDT0',
-  'USD0',
-  'DAI',
-  'USDS',
-  'SUSDS',
-  'USDE',
-  'SUSDE',
-  'USD1',
-  'FDUSD',
-  'PYUSD',
-  'TUSD',
-  'FRAX',
-  'BUSD',
-  'LUSD',
-  'GHO',
-  'EURC',
-]);
-
 const SUB_CENT_PRICE = 0.01;
 const DOMINANT_TOKEN_SHARE = 0.6;
 const MIN_NATIVE_PROMPT_USD = 100;
@@ -270,14 +289,6 @@ const MIN_MULTICHAIN_PROMPT_SHARE = 0.1;
 function cleanRawSymbol(raw?: string): string {
   if (!raw) return '';
   return raw.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 16);
-}
-
-export function isStablecoinSymbol(symbol: string): boolean {
-  const upper = symbol.trim().toUpperCase();
-  if (!upper) return false;
-  if (STABLECOIN_SYMBOLS.has(upper)) return true;
-  const cleaned = cleanRawSymbol(upper).toUpperCase();
-  return Boolean(cleaned && STABLECOIN_SYMBOLS.has(cleaned));
 }
 
 function sanitizePromptSymbol(raw?: string): string {
@@ -348,6 +359,32 @@ export function getSuggestedPrompts(
   ctx?: PortfolioPageContext,
   nonce = 0,
 ): SuggestedPrompt[] {
+  if (ctx?.pageType === 'chat') {
+    return [
+      {
+        icon: 'wallet',
+        label: 'Analyze vitalik.eth holdings and risk',
+        prompt: 'Give me a portfolio overview and DeFi risk check for vitalik.eth.',
+      },
+      {
+        icon: 'compare',
+        label: 'Compare vitalik.eth and griff.eth',
+        prompt: 'Compare vitalik.eth and griff.eth on net worth, chain mix, and on-chain age.',
+      },
+      {
+        icon: 'folio',
+        label: 'Build a live custom portfolio Folio',
+        prompt:
+          'Build a custom portfolio Folio for vitalik.eth with chain allocation, key metrics, and top holdings.',
+      },
+      {
+        icon: 'market',
+        label: 'Check ETH price and 7-day range',
+        prompt: 'Check the live ETH market price, 24h change, and 7-day high/low range.',
+      },
+    ];
+  }
+
   if (!ctx || ctx.pageType === 'home') {
     return [
       { label: 'Trending wallets', prompt: 'Show me the currently trending wallets and highlight what stands out.' },

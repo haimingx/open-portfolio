@@ -4,6 +4,7 @@ export type ToolStepStatus = 'running' | 'done' | 'partial' | 'error';
 
 export interface FormattedToolStep {
   id: string;
+  toolName: string;
   kind: 'data' | 'action';
   status: ToolStepStatus;
   runningLabel: string;
@@ -174,6 +175,21 @@ export function formatToolStep(part: {
   errorText?: string;
   statusMeta?: AgentToolStatusPart;
 }): FormattedToolStep {
+  return {
+    toolName: part.name,
+    ...formatToolStepInner(part),
+  };
+}
+
+function formatToolStepInner(part: {
+  id: string;
+  name: string;
+  state?: unknown;
+  input?: unknown;
+  output?: unknown;
+  errorText?: string;
+  statusMeta?: AgentToolStatusPart;
+}): Omit<FormattedToolStep, 'toolName'> {
   const { status, errorDetail } = resolveStatus({
     rawState: part.state,
     output: part.output,
@@ -707,6 +723,75 @@ export function formatToolStep(part: {
     };
   }
 
+  if (name === 'create_or_replace_portfolio_page') {
+    const rawTitle = readOutputString(part.output, 'title') ?? readInputString(safeInput, 'title');
+    const shortTitle =
+      rawTitle && rawTitle.length > 34 ? `${rawTitle.slice(0, 33).trimEnd()}…` : rawTitle;
+    const isReplace = Boolean(
+      readInputString(safeInput, 'pageId') || asRecord(safeInput)?.replaceActive === true,
+    );
+    const outRec = asRecord(part.output);
+    const walletCount = Array.isArray(outRec?.wallets) ? outRec.wallets.length : null;
+    const blockCount = Array.isArray(outRec?.blockOutline) ? outRec.blockOutline.length : null;
+    const detailParts: string[] = [];
+    if (walletCount !== null) {
+      detailParts.push(`${walletCount} ${walletCount === 1 ? 'wallet' : 'wallets'}`);
+    }
+    if (blockCount !== null) {
+      detailParts.push(`${blockCount} ${blockCount === 1 ? 'block' : 'blocks'}`);
+    }
+    const railDetail = detailParts.join(' · ') || 'Portfolio folio draft';
+
+    return {
+      id: part.id,
+      kind: 'data',
+      status,
+      runningLabel: shortTitle
+        ? `${isReplace ? 'Rebuilding' : 'Drafting'} "${shortTitle}"…`
+        : isReplace
+          ? 'Rebuilding folio…'
+          : 'Drafting folio…',
+      doneLabel: shortTitle ? `Folio · ${shortTitle}` : 'Folio',
+      triggerDoneLabel: isReplace ? 'Rebuilt folio' : 'Built folio',
+      railTitle: shortTitle ?? 'Portfolio folio',
+      railDetail,
+      shortLabel: 'Folio',
+      durationText,
+      errorDetail,
+    };
+  }
+
+  if (name === 'patch_portfolio_page') {
+    const rawTitle = readOutputString(part.output, 'title');
+    const shortTitle =
+      rawTitle && rawTitle.length > 34 ? `${rawTitle.slice(0, 33).trimEnd()}…` : rawTitle;
+    const inRec = asRecord(safeInput);
+    const opsCount = Array.isArray(inRec?.ops) ? inRec.ops.length : null;
+    const rev = readOutputNumber(part.output, 'revision');
+    const detailParts: string[] = [];
+    if (opsCount !== null && opsCount > 0) {
+      detailParts.push(`${opsCount} ${opsCount === 1 ? 'change' : 'changes'}`);
+    }
+    if (rev !== null) {
+      detailParts.push(`rev ${rev}`);
+    }
+    const railDetail = detailParts.join(' · ') || 'Updated folio draft';
+
+    return {
+      id: part.id,
+      kind: 'data',
+      status,
+      runningLabel: 'Updating folio…',
+      doneLabel: shortTitle ? `Updated folio · ${shortTitle}` : 'Updated folio',
+      triggerDoneLabel: 'Updated folio',
+      railTitle: shortTitle ? `Updated ${shortTitle}` : 'Folio update',
+      railDetail,
+      shortLabel: 'Updated folio',
+      durationText,
+      errorDetail,
+    };
+  }
+
   if (name === 'ui_open_share') {
     const card = readInputString(safeInput, 'card');
     return {
@@ -718,6 +803,24 @@ export function formatToolStep(part: {
       triggerDoneLabel: 'Opened share dialog',
       railTitle: 'Share dialog',
       railDetail: card ? `${card} card style` : 'Ready to share',
+      shortLabel: 'Updated view',
+      durationText,
+      errorDetail,
+    };
+  }
+
+  if (name === 'ui_open_page_studio') {
+    const action = readInputString(safeInput, 'action');
+    const isClose = action === 'close';
+    return {
+      id: part.id,
+      kind: 'action',
+      status,
+      runningLabel: isClose ? 'Hiding folio preview…' : 'Opening folio…',
+      doneLabel: isClose ? 'Hid folio preview' : 'Opened folio',
+      triggerDoneLabel: isClose ? 'Hid folio preview' : 'Opened folio',
+      railTitle: 'Folio preview',
+      railDetail: isClose ? 'Returned to chat view' : 'Inline folio preview',
       shortLabel: 'Updated view',
       durationText,
       errorDetail,
@@ -841,6 +944,25 @@ export function dedupeCards<T extends AgentCardPart>(cards: readonly T[]): T[] {
   const kept: KeptEntry[] = [];
 
   for (const card of cards) {
+    if (card.cardType === 'page-draft') {
+      const pageId = readOutputString(card.payload, 'pageId');
+      if (pageId) {
+        const existingIdx = kept.findIndex(
+          (entry) =>
+            entry.card.cardType === 'page-draft' &&
+            readOutputString(entry.card.payload, 'pageId') === pageId,
+        );
+        if (existingIdx !== -1) {
+          const existingRev = readOutputNumber(kept[existingIdx].card.payload, 'revision');
+          const incomingRev = readOutputNumber(card.payload, 'revision');
+          if (existingRev === null || incomingRev === null || incomingRev >= existingRev) {
+            kept[existingIdx] = { card, holdingsKeys: null };
+          }
+          continue;
+        }
+      }
+    }
+
     if (card.cardType === 'holdings-list') {
       const incomingKeys = extractHoldingsKeySet(card.payload);
 
@@ -911,4 +1033,24 @@ export function dedupeCards<T extends AgentCardPart>(cards: readonly T[]): T[] {
   }
 
   return kept.map((entry) => entry.card);
+}
+
+const FOLIO_SUPPRESSED_CARD_TYPES = new Set([
+  'wallet-summary',
+  'holdings-list',
+  'value-trend',
+  'risk-alert',
+  'wallet-compare',
+]);
+
+/**
+ * Deduplicates cards in a turn and suppresses redundant intermediate portfolio-data cards
+ * whenever that turn builds or updates a Folio (`page-draft`), keeping the Folio card itself
+ * and any `web-sources` citations.
+ */
+export function filterTurnCards<T extends AgentCardPart>(cards: readonly T[]): T[] {
+  const deduped = dedupeCards(cards);
+  const hasFolioCard = deduped.some((card) => card.cardType === 'page-draft');
+  if (!hasFolioCard) return deduped;
+  return deduped.filter((card) => !FOLIO_SUPPRESSED_CARD_TYPES.has(card.cardType));
 }

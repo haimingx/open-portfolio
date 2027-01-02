@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PageSpecV1Schema } from './spec';
-import { buildPageFromTemplate, PAGE_TEMPLATE_IDS, PAGE_TEMPLATES } from './templates';
+import { buildPageFromTemplate, PAGE_TEMPLATE_IDS } from './templates';
 
 const W1 = {
   id: 'w1',
@@ -16,16 +16,14 @@ const W2 = {
 };
 
 describe('starter templates', () => {
-  it('exposes metadata for all 4 starter templates', () => {
-    expect(PAGE_TEMPLATES.map((t) => t.id)).toEqual([...PAGE_TEMPLATE_IDS]);
-  });
-
   it('produces valid PageSpecV1 objects for every starter template', () => {
     for (const templateId of PAGE_TEMPLATE_IDS) {
       const wallets = templateId === 'head-to-head-brief' ? [W1, W2] : [W1];
       const spec = buildPageFromTemplate({ templateId, wallets });
       const check = PageSpecV1Schema.safeParse(spec);
       expect(check.success, `Template ${templateId} failed validation`).toBe(true);
+      expect(spec.subtitle).toBeTruthy();
+      expect(spec.subtitle).not.toMatch(/snapshot|\b\d{4}-\d{2}-\d{2}\b/i);
       expect(spec.blocks.length).toBeGreaterThanOrEqual(4);
     }
   });
@@ -50,12 +48,15 @@ describe('starter templates', () => {
     );
   });
 
-  it('requires at least 2 wallets for head-to-head-brief and at least 1 wallet overall', () => {
+  it('supports wallets: [] privacy-first reusable templates for all 4 templates while rejecting 1-wallet head-to-head', () => {
+    for (const templateId of PAGE_TEMPLATE_IDS) {
+      const templateSpec = buildPageFromTemplate({ templateId, wallets: [] });
+      expect(templateSpec.wallets).toEqual([]);
+      expect(PageSpecV1Schema.safeParse(templateSpec).success).toBe(true);
+    }
+
     expect(() =>
       buildPageFromTemplate({ templateId: 'head-to-head-brief', wallets: [W1] }),
     ).toThrow(/at least 2 wallets/i);
-    expect(() =>
-      buildPageFromTemplate({ templateId: 'executive-overview', wallets: [] }),
-    ).toThrow(/at least one wallet/i);
   });
 });

@@ -1,32 +1,16 @@
 import { groupTokens } from '@/lib/portfolio';
-import { sanitizeSymbol, sanitizeUntrustedLabel } from '@/lib/portfolio-agent/tools/server/shared';
+import { sanitizeSymbol, sanitizeUntrustedLabel } from '@/lib/sanitize';
 import type { ChainTotal, HistoryPoint, Portfolio, Position, TokenHolding } from '@/lib/types';
+import {
+  STABLECOIN_SYMBOLS,
+  classifyTokenHolding,
+  isStablecoinSymbol,
+  matchesScopedProtocols,
+} from './classify';
+import type { AssetCategory } from './constants';
+import type { HoldingsSortBy } from './spec';
 
-export const STABLECOIN_SYMBOLS = new Set([
-  'USDC',
-  'USDT',
-  'DAI',
-  'USDS',
-  'USDE',
-  'SUSDE',
-  'SDAI',
-  'SUSDS',
-  'PYUSD',
-  'FDUSD',
-  'TUSD',
-  'FRAX',
-  'LUSD',
-  'GHO',
-  'CRVUSD',
-  'EURC',
-  'USDB',
-  'USDC.E',
-  'USDT.E',
-  'USDBC',
-  'BUSD',
-  'USD0',
-  'USDY',
-]);
+export { STABLECOIN_SYMBOLS, isStablecoinSymbol };
 
 const share = (part: number, total: number) => (total > 0 ? (part / total) * 100 : 0);
 
@@ -247,10 +231,6 @@ export function summarizeHistoryPoints(points: readonly HistoryPoint[]): History
   };
 }
 
-export function isStablecoinSymbol(symbol: string): boolean {
-  return STABLECOIN_SYMBOLS.has(symbol.trim().toUpperCase());
-}
-
 /**
  * Estimates share of net portfolio value held in major fiat-pegged stablecoins
  * (wallet tokens plus net value of pure-stablecoin DeFi positions).
@@ -275,6 +255,10 @@ export interface HoldingsQueryOptions {
   kind: 'all' | 'tokens' | 'positions';
   chain?: string;
   symbol?: string;
+  protocols?: readonly string[];
+  category?: AssetCategory;
+  excludeSymbols?: readonly string[];
+  sortBy?: HoldingsSortBy;
   filter: 'all' | 'unpriced' | 'dust';
   minUsd?: number;
   maxUsd?: number;
@@ -335,17 +319,33 @@ export function queryPortfolioHoldings(
 ): HoldingsQueryResult {
   const chainFilter = options.chain?.toLowerCase();
   const symbolFilter = options.symbol?.trim().toLowerCase();
+  const scopedProtocols = options.protocols ?? [];
+  const hasProtocolFilter = scopedProtocols.length > 0;
+  const categoryFilter = options.category;
+  const excludeSet = new Set(
+    (options.excludeSymbols ?? []).map((s) => s.trim().toUpperCase()).filter(Boolean),
+  );
+  const sortBy: HoldingsSortBy = options.sortBy ?? 'usd';
   const subsetFilter = options.filter;
   const minUsd = options.minUsd ?? 0;
   const dustCeiling = options.maxUsd ?? 10;
   const total = portfolio.total;
 
-  const chainScopedTokens = chainFilter
-    ? portfolio.tokens.filter((t) => t.chain === chainFilter)
-    : portfolio.tokens;
+  // Protocol filter targets DeFi positions only; category 'defi' also targets DeFi positions only.
+  const excludeAllTokens = hasProtocolFilter || categoryFilter === 'defi';
+
+  const chainScopedTokens = excludeAllTokens
+    ? []
+    : chainFilter
+      ? portfolio.tokens.filter((t) => t.chain === chainFilter)
+      : portfolio.tokens;
   const shouldMerge = options.merge && !chainFilter;
 
   let grouped = groupTokens(chainScopedTokens, shouldMerge).filter((g) => {
+    if (excludeSet.has(g.symbol.trim().toUpperCase())) return false;
+    if (categoryFilter && classifyTokenHolding({ symbol: g.symbol }) !== categoryFilter) {
+      return false;
+    }
     const isUnpriced = g.price === null || g.price === 0;
     if (subsetFilter === 'unpriced') return isUnpriced;
     if (subsetFilter === 'dust') {
@@ -357,14 +357,27 @@ export function queryPortfolioHoldings(
   });
 
   if (symbolFilter) {
-    grouped = grouped
-      .filter((g) => g.symbol.toLowerCase().includes(symbolFilter))
-      .sort(
-        (a, b) =>
-          Number(b.symbol.toLowerCase() === symbolFilter) -
-            Number(a.symbol.toLowerCase() === symbolFilter) || b.value - a.value,
-      );
+    grouped = grouped.filter((g) => g.symbol.toLowerCase().includes(symbolFilter));
   }
+
+  grouped.sort((a, b) => {
+    if (symbolFilter) {
+      const exactDiff =
+        Number(b.symbol.toLowerCase() === symbolFilter) -
+        Number(a.symbol.toLowerCase() === symbolFilter);
+      if (exactDiff !== 0) return exactDiff;
+    }
+    switch (sortBy) {
+      case 'name':
+        return a.symbol.localeCompare(b.symbol);
+      case 'price':
+        return (b.price ?? -1) - (a.price ?? -1) || b.value - a.value;
+      case 'share':
+      case 'usd':
+      default:
+        return b.value - a.value;
+    }
+  });
 
   const totalMatchedTokens = options.kind === 'positions' ? 0 : grouped.length;
   const slicedTokens = options.kind === 'positions' ? [] : grouped.slice(0, options.limit);
@@ -406,20 +419,38 @@ export function queryPortfolioHoldings(
   });
 
   const includePositions =
-    options.kind === 'positions' || (options.kind === 'all' && subsetFilter === 'all');
+    options.kind === 'positions' ||
+    (options.kind === 'all' &&
+      subsetFilter === 'all' &&
+      (!categoryFilter || categoryFilter === 'defi'));
 
   const positionMatches = includePositions
-    ? portfolio.positions.filter((p) => {
-        if (chainFilter && p.chain !== chainFilter) return false;
-        if (Math.abs(p.net) < minUsd) return false;
-        if (options.maxUsd !== undefined && Math.abs(p.net) > options.maxUsd) return false;
-        if (!symbolFilter) return true;
-        const inProtocol = p.protocol.toLowerCase().includes(symbolFilter);
-        const inAssets = [...p.supplied, ...p.borrowed, ...p.rewards].some((a) =>
-          a.symbol.toLowerCase().includes(symbolFilter),
-        );
-        return inProtocol || inAssets;
-      })
+    ? portfolio.positions
+        .filter((p) => {
+          if (chainFilter && p.chain !== chainFilter) return false;
+          if (hasProtocolFilter && !matchesScopedProtocols(p.protocol, scopedProtocols)) {
+            return false;
+          }
+          if (
+            excludeSet.size > 0 &&
+            p.assets.length > 0 &&
+            p.assets.every((a) => excludeSet.has(a.trim().toUpperCase()))
+          ) {
+            return false;
+          }
+          if (Math.abs(p.net) < minUsd) return false;
+          if (options.maxUsd !== undefined && Math.abs(p.net) > options.maxUsd) return false;
+          if (!symbolFilter) return true;
+          const inProtocol = p.protocol.toLowerCase().includes(symbolFilter);
+          const inAssets = [...p.supplied, ...p.borrowed, ...p.rewards].some((a) =>
+            a.symbol.toLowerCase().includes(symbolFilter),
+          );
+          return inProtocol || inAssets;
+        })
+        .sort((a, b) => {
+          if (sortBy === 'name') return a.protocol.localeCompare(b.protocol);
+          return b.net - a.net;
+        })
     : [];
 
   const summarizeAssets = (assets: Position['supplied']): QueriedPositionAsset[] =>

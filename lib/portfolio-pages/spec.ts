@@ -1,50 +1,40 @@
 import { z } from 'zod';
+import { BLOCK_META } from './block-meta';
+import {
+  ASSET_CATEGORIES,
+  ETH_ADDRESS_RE,
+  KPI_METRICS,
+  MAX_PAGE_BLOCKS,
+  MAX_PAGE_WALLETS,
+  MAX_PATCH_OPS,
+  MAX_SCOPED_PROTOCOLS,
+  MAX_TOTAL_NARRATIVE_CHARS,
+  PAGE_COLOR_MODES,
+  PAGE_PALETTES,
+  SCOPED_KPI_METRICS,
+  type PageBlockType,
+  type PageVisibility,
+} from './constants';
+
+// Re-exported for untouched Drizzle schema (lib/db/schema.ts).
+export type { PageVisibility };
 
 const ID_RE = /^[a-z0-9_-]{1,32}$/;
-const ETH_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 const CHAIN_ID_RE = /^[a-z0-9_-]{1,24}$/;
 
 // Defense-in-depth: SafeMarkdown already ignores raw HTML, but reject dangerous HTML tags and inline event handlers at write time.
 export const FORBIDDEN_HTML_RE =
   /<\s*\/?\s*(?:script|iframe|object|embed|style|svg|img|form|input|link|meta|textarea|button|base|applet)\b|<\s*[a-z][^>]*\son[a-z]+\s*=/i;
 
-export const PAGE_PALETTES = ['vivid', 'soft', 'fade', 'blend'] as const;
-export type PagePalette = (typeof PAGE_PALETTES)[number];
-
-export const PAGE_COLOR_MODES = ['auto', 'light', 'dark'] as const;
-export type PageColorMode = (typeof PAGE_COLOR_MODES)[number];
-
-export const PAGE_VISIBILITIES = ['draft', 'unlisted', 'public'] as const;
-export type PageVisibility = (typeof PAGE_VISIBILITIES)[number];
-
-export const KPI_METRICS = [
-  'total_net_worth',
-  'total_debt',
-  'chain_count',
-  'token_count',
-  'position_count',
-  'top_holding_share',
-  'top_chain_share',
-  'stablecoin_share',
-  'lowest_health_factor',
-  'seven_day_change_pct',
-  'wallet_age',
-] as const;
-export type KpiMetric = (typeof KPI_METRICS)[number];
-
-export const MAX_PAGE_WALLETS = 3;
-export const MAX_PAGE_BLOCKS = 8;
-export const MAX_TOTAL_NARRATIVE_CHARS = 6000;
-export const MAX_TREND_BLOCKS = 2;
-export const MAX_PATCH_OPS = 12;
-
-const safeText = (label: string, max: number, min = 1) =>
+export const safeSpecText = (label: string, max: number, min = 1) =>
   z
     .string()
     .trim()
     .min(min)
     .max(max)
     .refine((v) => !FORBIDDEN_HTML_RE.test(v), `Raw HTML tags are not permitted in ${label}.`);
+
+const safeText = safeSpecText;
 
 export const PageThemeSchema = z.object({
   palette: z.enum(PAGE_PALETTES).default('vivid'),
@@ -72,17 +62,53 @@ export const PageHeroSchema = z.object({
 export type PageHero = z.infer<typeof PageHeroSchema>;
 
 const WalletScopeRefSchema = z.string().regex(ID_RE).default('all');
+const OptionalWalletScopeRefSchema = z.string().regex(ID_RE).optional();
+const ChainFilterSchema = z.string().trim().toLowerCase().regex(CHAIN_ID_RE).optional();
+const SymbolTokenRe = /^[A-Z0-9._-]{1,16}$/;
+const ScopedProtocolsSchema = z
+  .array(safeText('protocol filters', 40))
+  .min(1)
+  .max(MAX_SCOPED_PROTOCOLS)
+  .transform((list) => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of list) {
+      const key = item.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+    }
+    return out;
+  })
+  .optional();
+
+export const BlockSpanSchema = z.enum(['full', 'half']).optional();
+export type BlockSpan = 'full' | 'half';
 
 const BlockBase = {
   id: z.string().regex(ID_RE),
   title: safeText('block titles', 64).optional(),
 };
 
+export const KpiMetricObjectSchema = z.object({
+  metric: z.enum(SCOPED_KPI_METRICS),
+  label: safeText('KPI labels', 36).optional(),
+  walletId: OptionalWalletScopeRefSchema,
+  chain: ChainFilterSchema,
+  protocols: ScopedProtocolsSchema,
+  category: z.enum(ASSET_CATEGORIES).optional(),
+});
+export type KpiMetricObject = z.infer<typeof KpiMetricObjectSchema>;
+
+export const KpiMetricItemSchema = z.union([z.enum(KPI_METRICS), KpiMetricObjectSchema]);
+export type KpiMetricItem = z.infer<typeof KpiMetricItemSchema>;
+
 export const KpiStripBlockSchema = z.object({
   ...BlockBase,
   type: z.literal('kpi-strip'),
   walletId: WalletScopeRefSchema,
-  metrics: z.array(z.enum(KPI_METRICS)).min(2).max(4),
+  metrics: z.array(KpiMetricItemSchema).min(2).max(4),
+  span: BlockSpanSchema,
 });
 export type KpiStripBlock = z.infer<typeof KpiStripBlockSchema>;
 
@@ -99,16 +125,34 @@ export const TrendChartBlockSchema = z.object({
   ...BlockBase,
   type: z.literal('trend-chart'),
   walletId: WalletScopeRefSchema,
+  span: BlockSpanSchema,
 });
 export type TrendChartBlock = z.infer<typeof TrendChartBlockSchema>;
+
+export const HOLDINGS_SORT_BY = ['usd', 'share', 'price', 'name'] as const;
+export type HoldingsSortBy = (typeof HOLDINGS_SORT_BY)[number];
 
 export const HoldingsTableBlockSchema = z.object({
   ...BlockBase,
   type: z.literal('holdings-table'),
   walletId: WalletScopeRefSchema,
   kind: z.enum(['all', 'tokens', 'positions']).default('all'),
-  chain: z.string().trim().toLowerCase().regex(CHAIN_ID_RE).optional(),
+  chain: ChainFilterSchema,
   symbol: z.string().trim().min(1).max(32).optional(),
+  protocols: ScopedProtocolsSchema,
+  category: z.enum(ASSET_CATEGORIES).optional(),
+  excludeSymbols: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(20)
+        .transform((s) => s.toUpperCase()),
+    )
+    .max(10)
+    .optional(),
+  sortBy: z.enum(HOLDINGS_SORT_BY).default('usd'),
   filter: z.enum(['all', 'unpriced', 'dust']).default('all'),
   minUsd: z.number().min(0).max(1e9).optional(),
   merge: z.boolean().default(true),
@@ -120,7 +164,7 @@ export const DefiRiskBlockSchema = z.object({
   ...BlockBase,
   type: z.literal('defi-risk'),
   walletId: WalletScopeRefSchema,
-  chain: z.string().trim().toLowerCase().regex(CHAIN_ID_RE).optional(),
+  chain: ChainFilterSchema,
   showHealthySummary: z.boolean().default(true),
 });
 export type DefiRiskBlock = z.infer<typeof DefiRiskBlockSchema>;
@@ -146,8 +190,91 @@ export const NarrativeBlockSchema = z.object({
       (v) => !FORBIDDEN_HTML_RE.test(v),
       'Raw HTML tags are not permitted in narrative blocks.',
     ),
+  span: BlockSpanSchema,
 });
 export type NarrativeBlock = z.infer<typeof NarrativeBlockSchema>;
+
+export const AllocationBreakdownBlockSchema = z.object({
+  ...BlockBase,
+  type: z.literal('allocation-breakdown'),
+  walletId: WalletScopeRefSchema,
+  groupBy: z.enum(['chain', 'asset', 'category', 'protocol', 'wallet']),
+  display: z.enum(['bars', 'strata', 'list']).default('bars'),
+  kind: z.enum(['all', 'tokens', 'positions']).default('all'),
+  chain: ChainFilterSchema,
+  protocols: ScopedProtocolsSchema,
+  topN: z.number().int().min(3).max(12).default(6),
+  span: BlockSpanSchema,
+});
+export type AllocationBreakdownBlock = z.infer<typeof AllocationBreakdownBlockSchema>;
+
+export const WATCHLIST_OPS = ['>=', '<=', '>', '<'] as const;
+export type WatchlistOp = (typeof WATCHLIST_OPS)[number];
+
+export const WatchlistRuleSchema = z.object({
+  id: z.string().regex(ID_RE),
+  label: safeText('watchlist rule labels', 64),
+  metric: z.enum(SCOPED_KPI_METRICS),
+  walletId: OptionalWalletScopeRefSchema,
+  chain: ChainFilterSchema,
+  protocols: ScopedProtocolsSchema,
+  category: z.enum(ASSET_CATEGORIES).optional(),
+  op: z.enum(WATCHLIST_OPS),
+  target: z.number().finite().min(-1e9).max(1e12),
+  severity: z.enum(['warn', 'critical']).default('warn'),
+});
+export type WatchlistRule = z.infer<typeof WatchlistRuleSchema>;
+
+export const WatchlistRulesBlockSchema = z.object({
+  ...BlockBase,
+  type: z.literal('watchlist-rules'),
+  rules: z.array(WatchlistRuleSchema).min(1).max(6),
+  span: BlockSpanSchema,
+});
+export type WatchlistRulesBlock = z.infer<typeof WatchlistRulesBlockSchema>;
+
+export const ActivityFeedBlockSchema = z.object({
+  ...BlockBase,
+  type: z.literal('activity-feed'),
+  walletId: WalletScopeRefSchema,
+  chain: ChainFilterSchema,
+  direction: z.enum(['all', 'in', 'out']).default('all'),
+  minUsd: z.number().min(0).max(1e9).optional(),
+  limit: z.number().int().min(1).max(15).default(8),
+  span: BlockSpanSchema,
+});
+export type ActivityFeedBlock = z.infer<typeof ActivityFeedBlockSchema>;
+
+export const MarketBenchmarkBlockSchema = z.object({
+  ...BlockBase,
+  type: z.literal('market-benchmark'),
+  symbols: z
+    .array(
+      z
+        .string()
+        .trim()
+        .transform((s) => s.replace(/^\$/, '').toUpperCase())
+        .pipe(z.string().regex(SymbolTokenRe, 'Invalid benchmark token symbol.')),
+    )
+    .min(1)
+    .max(4)
+    .transform((list) => [...new Set(list)]),
+  includeTrend: z.boolean().default(true),
+  span: BlockSpanSchema,
+});
+export type MarketBenchmarkBlock = z.infer<typeof MarketBenchmarkBlockSchema>;
+
+export const TokenChartBlockSchema = z.object({
+  ...BlockBase,
+  type: z.literal('token-chart'),
+  symbol: z
+    .string()
+    .trim()
+    .transform((s) => s.replace(/^\$/, '').toUpperCase())
+    .pipe(z.string().regex(SymbolTokenRe, 'Invalid token chart symbol.')),
+  span: BlockSpanSchema,
+});
+export type TokenChartBlock = z.infer<typeof TokenChartBlockSchema>;
 
 export const PageBlockSchema = z.discriminatedUnion('type', [
   KpiStripBlockSchema,
@@ -157,8 +284,112 @@ export const PageBlockSchema = z.discriminatedUnion('type', [
   DefiRiskBlockSchema,
   WalletCompareBlockSchema,
   NarrativeBlockSchema,
+  AllocationBreakdownBlockSchema,
+  WatchlistRulesBlockSchema,
+  ActivityFeedBlockSchema,
+  MarketBenchmarkBlockSchema,
+  TokenChartBlockSchema,
 ]);
 export type PageBlock = z.infer<typeof PageBlockSchema>;
+
+// Derives a JSON-Schema-safe (transform-free, optional-defaults) input schema from a canonical block schema.
+function deriveToolObject(
+  strictSchema: z.ZodObject<z.ZodRawShape>,
+  overrides: Record<string, z.ZodType> = {},
+) {
+  const nextShape: Record<string, z.ZodType> = {};
+  for (const [key, field] of Object.entries(strictSchema.shape)) {
+    if (key in overrides) {
+      nextShape[key] = overrides[key];
+    } else if (field instanceof z.ZodDefault) {
+      nextShape[key] = (field.unwrap() as z.ZodType).optional();
+    } else {
+      nextShape[key] = field as z.ZodType;
+    }
+  }
+  return z.object(nextShape);
+}
+
+/**
+ * JSON-Schema-safe block input union derived directly from canonical `PageBlockSchema`
+ * members so LLM tools never duplicate block field definitions and emit real enum values.
+ */
+export function buildToolPageBlockInputSchema() {
+  const optionalId = z.string().trim().min(1).max(48).optional();
+  const optionalChain = z.string().trim().min(1).max(24).optional();
+  const optionalProtocols = z
+    .array(safeText('protocol filters', 40))
+    .max(MAX_SCOPED_PROTOCOLS)
+    .optional();
+  const optionalSpan = z
+    .enum(['full', 'half'])
+    .optional()
+    .describe('Layout width: "full" (default) or "half" to pair 2 consecutive blocks side-by-side.');
+
+  const commonOverrides = {
+    id: optionalId.describe('Optional lowercase block ID; auto-generated if omitted.'),
+    walletId: optionalId,
+    chain: optionalChain,
+    protocols: optionalProtocols,
+    span: optionalSpan,
+  };
+
+  const toolKpiMetricItem = z.union([
+    z.enum(KPI_METRICS),
+    deriveToolObject(KpiMetricObjectSchema, {
+      walletId: optionalId,
+      chain: optionalChain,
+      protocols: optionalProtocols,
+    }),
+  ]);
+
+  const toolWatchlistRule = deriveToolObject(WatchlistRuleSchema, {
+    id: optionalId.describe('Optional rule ID; auto-generated if omitted.'),
+    walletId: optionalId,
+    chain: optionalChain,
+    protocols: optionalProtocols,
+  });
+
+  const strictMembers = [
+    KpiStripBlockSchema,
+    ChainStrataBlockSchema,
+    TrendChartBlockSchema,
+    HoldingsTableBlockSchema,
+    DefiRiskBlockSchema,
+    WalletCompareBlockSchema,
+    NarrativeBlockSchema,
+    AllocationBreakdownBlockSchema,
+    WatchlistRulesBlockSchema,
+    ActivityFeedBlockSchema,
+    MarketBenchmarkBlockSchema,
+    TokenChartBlockSchema,
+  ] as const;
+
+  const perBlockOverrides: Record<string, Record<string, z.ZodType>> = {
+    'kpi-strip': { metrics: z.array(toolKpiMetricItem).min(2).max(4) },
+    'holdings-table': { excludeSymbols: z.array(z.string().trim().min(1).max(20)).max(10).optional() },
+    'wallet-compare': {
+      firstWalletId: z.string().trim().min(1).max(32),
+      secondWalletId: z.string().trim().min(1).max(32),
+    },
+    'watchlist-rules': { rules: z.array(toolWatchlistRule).min(1).max(6) },
+    'market-benchmark': { symbols: z.array(z.string().trim().min(1).max(20)).min(1).max(4) },
+    'token-chart': { symbol: z.string().trim().min(1).max(20) },
+  };
+
+  return z.discriminatedUnion(
+    'type',
+    strictMembers.map((member) => {
+      const typeVal = (member.shape.type as z.ZodLiteral<string>).value;
+      const overrides: Record<string, z.ZodType> = {};
+      for (const [k, v] of Object.entries(commonOverrides)) {
+        if (k in member.shape) overrides[k] = v;
+      }
+      Object.assign(overrides, perBlockOverrides[typeVal] ?? {});
+      return deriveToolObject(member, overrides);
+    }) as [z.ZodObject<Record<string, z.ZodType>>, ...z.ZodObject<Record<string, z.ZodType>>[]],
+  );
+}
 
 export const PageSpecV1Schema = z
   .object({
@@ -168,7 +399,7 @@ export const PageSpecV1Schema = z
       .transform((v) => (v.length ? v : undefined))
       .optional(),
     theme: PageThemeSchema.default({ palette: 'vivid', colorMode: 'auto' }),
-    wallets: z.array(PageWalletSchema).min(1).max(MAX_PAGE_WALLETS),
+    wallets: z.array(PageWalletSchema).min(0).max(MAX_PAGE_WALLETS).default([]),
     hero: PageHeroSchema.default({ mode: 'value', scope: 'combined', showCurve: true }),
     blocks: z.array(PageBlockSchema).min(1).max(MAX_PAGE_BLOCKS),
   })
@@ -202,9 +433,10 @@ export const PageSpecV1Schema = z
       addresses.add(w.address);
     }
 
+    const hasBoundWallets = spec.wallets.length > 0;
     const blockIds = new Set<string>();
+    const countsByType = new Map<PageBlockType, number>();
     let narrativeChars = 0;
-    let trendCount = 0;
 
     for (const [i, b] of spec.blocks.entries()) {
       if (blockIds.has(b.id)) {
@@ -215,16 +447,59 @@ export const PageSpecV1Schema = z
         });
       }
       blockIds.add(b.id);
+      countsByType.set(b.type, (countsByType.get(b.type) ?? 0) + 1);
 
-      if ('walletId' in b && b.walletId !== 'all' && !walletIds.has(b.walletId)) {
+      if (hasBoundWallets && 'walletId' in b && b.walletId !== 'all' && !walletIds.has(b.walletId)) {
         ctx.addIssue({
           code: 'custom',
           path: ['blocks', i, 'walletId'],
           message: `Unknown walletId "${b.walletId}".`,
         });
       }
+      if (b.type === 'kpi-strip') {
+        for (const [mIdx, item] of b.metrics.entries()) {
+          if (
+            hasBoundWallets &&
+            typeof item !== 'string' &&
+            item.walletId &&
+            item.walletId !== 'all' &&
+            !walletIds.has(item.walletId)
+          ) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['blocks', i, 'metrics', mIdx, 'walletId'],
+              message: `Unknown walletId "${item.walletId}".`,
+            });
+          }
+        }
+      }
+      if (b.type === 'watchlist-rules') {
+        const ruleIds = new Set<string>();
+        for (const [rIdx, rule] of b.rules.entries()) {
+          if (ruleIds.has(rule.id)) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['blocks', i, 'rules', rIdx, 'id'],
+              message: `Duplicate watchlist rule id "${rule.id}".`,
+            });
+          }
+          ruleIds.add(rule.id);
+          if (
+            hasBoundWallets &&
+            rule.walletId &&
+            rule.walletId !== 'all' &&
+            !walletIds.has(rule.walletId)
+          ) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['blocks', i, 'rules', rIdx, 'walletId'],
+              message: `Unknown walletId "${rule.walletId}".`,
+            });
+          }
+        }
+      }
       if (b.type === 'wallet-compare') {
-        if (!walletIds.has(b.firstWalletId) || !walletIds.has(b.secondWalletId)) {
+        if (hasBoundWallets && (!walletIds.has(b.firstWalletId) || !walletIds.has(b.secondWalletId))) {
           ctx.addIssue({
             code: 'custom',
             path: ['blocks', i],
@@ -239,16 +514,18 @@ export const PageSpecV1Schema = z
           });
         }
       }
-      if (b.type === 'trend-chart') trendCount += 1;
       if (b.type === 'narrative') narrativeChars += b.markdown.length;
     }
 
-    if (trendCount > MAX_TREND_BLOCKS) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['blocks'],
-        message: `At most ${MAX_TREND_BLOCKS} trend-chart blocks per page.`,
-      });
+    for (const [blockType, count] of countsByType) {
+      const cap = BLOCK_META[blockType].maxPerPage;
+      if (cap !== undefined && count > cap) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['blocks'],
+          message: `At most ${cap} ${blockType} ${cap === 1 ? 'block' : 'blocks'} per page.`,
+        });
+      }
     }
     if (narrativeChars > MAX_TOTAL_NARRATIVE_CHARS) {
       ctx.addIssue({

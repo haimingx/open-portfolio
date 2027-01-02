@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createPortfolioCardRegistry } from '@/components/agent/cards';
 import { Layers, StoryLayers } from '@/components/layers';
 import type { AgentCardPart } from '@/lib/agent-core/client';
-import type { ResolvedPortfolioPageData } from '@/lib/portfolio-pages/resolve';
+import type { ResolvedPortfolioPageData } from '@/lib/portfolio-pages/resolved-types';
 import { PageSpecV1Schema, type PageSpecV1 } from '@/lib/portfolio-pages/spec';
 import type { Story } from '@/lib/story';
 import type { ChainTotal } from '@/lib/types';
@@ -88,6 +88,24 @@ function makeFullData(): ResolvedPortfolioPageData {
       mode: 'value',
       scope: 'combined',
       showCurve: true,
+      displayMode: 'wallet',
+      isLensOverridden: false,
+      isAddressOverridden: false,
+      isTokenOverridden: false,
+      lensError: null,
+      activeAddresses: [ADDR_A, ADDR_B],
+      activeTokens: [],
+      defaultWallets: [
+        { id: 'w1', address: ADDR_A, ensName: 'alice.eth', label: 'Core' },
+        { id: 'w2', address: ADDR_B, ensName: 'bob.eth', label: 'Vault' },
+      ],
+      defaultTokens: [],
+      hasWalletBlocks: true,
+      requiresComparePair: false,
+      hasTokenBlocks: false,
+      primaryToken: null,
+      marketSymbols: [],
+      scopedProtocols: [],
       generatedAt: 1_700_000_000_000,
       totalUsd: 101_200,
       debtUsd: 1_500,
@@ -150,9 +168,9 @@ function makeFullData(): ResolvedPortfolioPageData {
         title: 'Treasury Snapshot',
         walletId: 'all',
         items: [
-          { metric: 'total_net_worth', label: 'Net Worth', formatted: '$101,200' },
-          { metric: 'total_debt', label: 'Total Debt', formatted: '$1,500', sublabel: '1.5% of net worth' },
-          { metric: 'seven_day_change_pct', label: '7d Change', formatted: '+7.7%', tone: 'positive' },
+          { key: 'total_net_worth-0', metric: 'total_net_worth', label: 'Net Worth', formatted: '$101,200' },
+          { key: 'total_debt-1', metric: 'total_debt', label: 'Total Debt', formatted: '$1,500', sublabel: '1.5% of net worth' },
+          { key: 'seven_day_change_pct-2', metric: 'seven_day_change_pct', label: '7d Change', formatted: '+7.7%', tone: 'positive' },
         ],
       },
       {
@@ -601,8 +619,8 @@ describe('all 7 shared blocks and PortfolioPageRenderer (public & studio modes)'
       createElement(KpiStripBlock, {
         title: 'KPIs',
         items: [
-          { metric: 'total_net_worth', label: 'Net Worth', formatted: '$50,000' },
-          { metric: 'lowest_health_factor', label: 'Lowest HF', formatted: '1.05', tone: 'critical' },
+          { key: 'total_net_worth-0', metric: 'total_net_worth', label: 'Net Worth', formatted: '$50,000' },
+          { key: 'lowest_health_factor-1', metric: 'lowest_health_factor', label: 'Lowest HF', formatted: '1.05', tone: 'critical' },
         ],
       }),
     );

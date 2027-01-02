@@ -43,7 +43,7 @@ export interface DefiRiskBlockProps {
 
 /**
  * Debt, health factor, liquidation buffer, and concentration block shared directly between
- * Assistant RiskAlertCard (density="card") and /p/[slug] / Studio pages (density="page").
+ * Assistant RiskAlertCard (density="card") and /folio/[slug] / Folio editor pages (density="page").
  */
 export function DefiRiskBlock({
   id,

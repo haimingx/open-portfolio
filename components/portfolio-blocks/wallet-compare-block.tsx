@@ -45,7 +45,7 @@ export interface WalletCompareBlockProps {
 
 /**
  * 2-wallet comparison block shared directly between Assistant WalletCompareCard (density="card")
- * and /p/[slug] / Studio pages (density="page").
+ * and /folio/[slug] / Folio editor pages (density="page").
  */
 export function WalletCompareBlock({
   id,

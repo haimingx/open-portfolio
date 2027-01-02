@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { TokenLogo } from '@/components/logo';
+import { parseUtcDateMs } from '@/lib/date';
 import {
   formatAmount,
   formatCompactMoney,
@@ -8,7 +10,8 @@ import {
   formatStamp,
   smallAmountParts,
 } from '@/lib/format';
-import { parseUtcDateMs } from '@/lib/portfolio-agent/context';
+import { WALLET_SEGMENT_RE } from '@/lib/sanitize';
+import type { TrendDirection } from './trend';
 
 export type BlockDensity = 'card' | 'page';
 
@@ -45,9 +48,6 @@ export const BLOCK_CHAIN_NAMES: Record<string, string> = {
   taiko: 'Taiko',
 };
 
-const WALLET_SEGMENT_RE =
-  /^(0x[a-fA-F0-9]{40}|[a-zA-Z0-9-]{1,63}(\.[a-zA-Z0-9-]{1,63})*\.eth)$/;
-
 export function safeWalletSegment(value?: string | null): string | null {
   const trimmed = value?.trim();
   return trimmed && WALLET_SEGMENT_RE.test(trimmed) ? trimmed : null;
@@ -57,6 +57,32 @@ export function formatChainName(raw?: string | null): string {
   if (!raw) return '';
   const lower = raw.trim().toLowerCase();
   return BLOCK_CHAIN_NAMES[lower] ?? raw.trim().toUpperCase();
+}
+
+/**
+ * Returns true when a chart block title already mentions the timeframe window
+ * (e.g. "7-Day Combined Value" or "ETH 7D") so the top-right window badge can
+ * be suppressed without duplicating "7D" twice on the same header.
+ */
+export function titleMentionsWindow(
+  title?: string | null,
+  windowLabel = '7D',
+): boolean {
+  if (!title) return false;
+  const cleanTitle = title.trim().toLowerCase();
+  const cleanWin = windowLabel.trim().toLowerCase();
+  if (!cleanTitle || !cleanWin) return false;
+
+  const dayMatch = /^(\d+)\s*d(?:ay)?s?$/.exec(cleanWin);
+  if (dayMatch) {
+    const n = dayMatch[1];
+    const re = new RegExp(`\\b${n}\\s*-?\\s*(?:d|day|days)\\b`, 'i');
+    if (re.test(cleanTitle)) return true;
+    if (n === '7' && /\bseven\s*-?\s*days?\b/i.test(cleanTitle)) return true;
+    if (n === '30' && /\bthirty\s*-?\s*days?\b/i.test(cleanTitle)) return true;
+  }
+
+  return cleanTitle.includes(cleanWin);
 }
 
 export function formatSignedPct(pct: number, suffix = ''): string {
@@ -147,33 +173,7 @@ export function AssetBadge({
   label: string;
   size?: number;
 }) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const showImage = Boolean(logoUrl) && failedUrl !== logoUrl;
-
-  if (showImage && logoUrl) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element -- small ringed asset/protocol icon
-      <img
-        src={logoUrl}
-        alt=""
-        width={size}
-        height={size}
-        style={{ width: size, height: size }}
-        className="agent-card-logo"
-        onError={() => setFailedUrl(logoUrl)}
-      />
-    );
-  }
-
-  return (
-    <span
-      className="agent-card-monogram"
-      style={{ width: size, height: size }}
-      aria-hidden="true"
-    >
-      {label.slice(0, 2).toUpperCase()}
-    </span>
-  );
+  return <TokenLogo src={logoUrl} symbol={label} size={size} />;
 }
 
 export interface BlockFrameProps {
@@ -188,7 +188,7 @@ export interface BlockFrameProps {
   blockType?: string;
   blockId?: string;
   className?: string;
-  layout?: 'rail' | 'full';
+  layout?: 'rail' | 'compact';
   studioControls?: ReactNode;
   children: ReactNode;
 }
@@ -239,30 +239,29 @@ export function BlockFrame({
     );
   }
 
-  if (layout === 'full') {
-    const classes = className ? `pb-block-full ${className}` : 'pb-block-full';
-    const hasHead = Boolean(titleNode || title || meta || studioControls);
+  if (layout === 'compact') {
+    const classes = className ? `pb-block pb-block-compact ${className}` : 'pb-block pb-block-compact';
     return (
       <section
         className={classes}
         data-block-type={blockType}
         data-block-id={blockId}
+        data-studio-block={studioControls ? 'true' : undefined}
         aria-label={ariaLabel ?? (typeof title === 'string' ? title : undefined)}
       >
-        {hasHead && (
-          <div className="pb-full-head">
-            <div className="pb-full-head-main">
-              {titleNode !== undefined ? titleNode : title ? <h2>{title}</h2> : null}
-              {meta !== undefined && (
-                <span className="pb-full-meta num" title={metaTitle}>
-                  {meta}
-                </span>
-              )}
-            </div>
-            {studioControls}
+        <div className="pb-compact-head">
+          <div className="pb-compact-head-main">
+            {titleNode !== undefined ? titleNode : title ? <h2>{title}</h2> : null}
+            {subtotal !== undefined && <span className="pb-compact-subtotal num">{subtotal}</span>}
+            {meta !== undefined && (
+              <span className="pb-compact-meta" title={metaTitle}>
+                {meta}
+              </span>
+            )}
           </div>
-        )}
-        {children}
+          {studioControls}
+        </div>
+        <div className="pb-block-main">{children}</div>
       </section>
     );
   }
@@ -273,6 +272,7 @@ export function BlockFrame({
       className={classes}
       data-block-type={blockType}
       data-block-id={blockId}
+      data-studio-block={studioControls ? 'true' : undefined}
       aria-label={ariaLabel ?? (typeof title === 'string' ? title : undefined)}
     >
       <div className="rail">
@@ -283,9 +283,9 @@ export function BlockFrame({
             {meta}
           </p>
         )}
-        {studioControls}
       </div>
       <div className="pb-block-main">{children}</div>
+      {studioControls}
     </section>
   );
 }
@@ -309,17 +309,82 @@ export function BlockSummaryStat({
   label,
   value,
   title,
+  trend,
 }: {
   label: string;
   value: ReactNode;
   title?: string;
+  trend?: TrendDirection;
 }) {
   return (
     <div className="agent-card-stat">
       <span className="agent-card-stat-label">{label}</span>
-      <span className="agent-card-stat-val" title={title}>
+      <span
+        className="agent-card-stat-val num"
+        title={title}
+        data-trend={trend}
+      >
         {value}
       </span>
     </div>
+  );
+}
+
+export type FolioStatusValue = 'live' | 'draft' | 'removed' | 'archived';
+
+const FOLIO_STATUS_LABELS: Record<FolioStatusValue, string> = {
+  live: 'Live',
+  draft: 'Draft',
+  removed: 'Removed',
+  archived: 'Archived',
+};
+
+/** Unified Swiss lifecycle status dot + label shared across Folios sidebar, Chat draft cards, and Studio editor. */
+export function FolioStatus({
+  status,
+  className,
+  testId,
+}: {
+  status: FolioStatusValue;
+  className?: string;
+  testId?: string;
+}) {
+  return (
+    <span
+      className={className ? `folio-status ${className}` : 'folio-status'}
+      data-status={status}
+      data-testid={testId}
+    >
+      <span className="folio-status-dot" data-status={status} aria-hidden="true" />
+      <span>{FOLIO_STATUS_LABELS[status]}</span>
+    </span>
+  );
+}
+
+/**
+ * Width-locked async button label: keeps the resting text in flow (`visibility: hidden` when busy)
+ * inside a 1x1 inline-grid so buttons preserve their exact resting pixel width (0px layout shift)
+ * while showing a centered 12px monochrome spinner (or calm static dot under reduced motion).
+ */
+export function BusyButtonLabel({
+  busy,
+  label,
+  busyLabel,
+}: {
+  busy: boolean;
+  label: string;
+  busyLabel: string;
+}) {
+  return (
+    <span className="folio-busy-label" data-busy={busy ? 'true' : undefined}>
+      <span className="folio-busy-text" aria-hidden={busy || undefined}>
+        {label}
+      </span>
+      {busy && (
+        <span className="folio-busy-indicator" role="status" aria-label={busyLabel}>
+          <span className="folio-busy-spinner" aria-hidden="true" />
+        </span>
+      )}
+    </span>
   );
 }
