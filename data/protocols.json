@@ -1271,6 +1271,7 @@
   "avax"
  ],
  "benddao": [
+  "ape",
   "base",
   "cfx",
   "eth",
@@ -3075,7 +3076,9 @@
   "eth"
  ],
  "dopex": [
-  "arb"
+  "arb",
+  "avax",
+  "bsc"
  ],
  "dopex2": [
   "arb"
@@ -4468,6 +4471,9 @@
   "bob",
   "eth"
  ],
+ "gocerberus": [
+  "bsc"
+ ],
  "goglz": [
   "sonic"
  ],
@@ -5178,6 +5184,11 @@
  ],
  "idriss": [
   "base"
+ ],
+ "iearn": [
+  "bsc",
+  "eth",
+  "matic"
  ],
  "ifoswap": [
   "bsc"
@@ -6514,6 +6525,13 @@
  "meme": [
   "eth"
  ],
+ "memedex": [
+  "bsc",
+  "cfx",
+  "cro",
+  "kava",
+  "matic"
+ ],
  "memefun": [
   "bsc"
  ],
@@ -7006,6 +7024,9 @@
  ],
  "motoswap": [
   "eth"
+ ],
+ "mozartfinance": [
+  "bsc"
  ],
  "mprolab": [
   "base",
@@ -9497,6 +9518,9 @@
  "shadownode": [
   "eth"
  ],
+ "shadowsagent": [
+  "bsc"
+ ],
  "shadowso": [
   "arb",
   "avax",
@@ -10919,6 +10943,10 @@
  "tidaldex": [
   "bsc"
  ],
+ "tidewell": [
+  "hood",
+  "op"
+ ],
  "tifo": [
   "linea"
  ],
@@ -12046,6 +12074,9 @@
  "web3whales": [
   "bsc"
  ],
+ "wedex": [
+  "bsc"
+ ],
  "welf": [
   "eth"
  ],
@@ -12066,6 +12097,9 @@
   "bsc",
   "eth",
   "op"
+ ],
+ "werewolf": [
+  "bsc"
  ],
  "wfcaworld": [
   "bsc",
@@ -12561,6 +12595,9 @@
  ],
  "zignaly": [
   "bsc",
+  "eth"
+ ],
+ "zild": [
   "eth"
  ],
  "zipswap": [
