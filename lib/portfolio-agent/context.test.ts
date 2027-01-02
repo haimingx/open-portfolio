@@ -117,6 +117,8 @@ describe('portfolio-agent context', () => {
     expect(prompt).toContain('plain Unicode symbols');
     expect(prompt).toContain('NEVER emit LaTeX or TeX math syntax');
     expect(prompt).toContain('Avoid redundant overlapping tool calls in the same turn');
+    expect(prompt).toContain('already shown in the UI card.');
+    expect(prompt).not.toContain('UI card below');
     // Round 18 web_search routing & untrusted snippet guardrails
     expect(prompt).toContain('Web search routing');
     expect(prompt).toContain('NEVER use web_search for wallet balances');
