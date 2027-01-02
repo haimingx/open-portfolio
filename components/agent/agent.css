@@ -478,6 +478,14 @@ html.agent-overlay-open {
 }
 
 /* Message stream */
+.agent-body-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .agent-body {
   flex: 1;
   min-height: 0;
@@ -486,9 +494,77 @@ html.agent-overlay-open {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   padding: 16px 16px 22px;
+}
+
+.agent-body-inner {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
+}
+
+/* Minimal editorial jump-to-bottom control anchored cleanly above .agent-composer with zero layout shift */
+.agent-scroll-bottom {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: var(--panel, var(--paper));
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgba(11, 20, 16, .12);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.agent-scroll-bottom:hover {
+  border-color: var(--ink);
+  background: var(--wash);
+}
+
+.agent-scroll-bottom:focus {
+  outline: none;
+}
+
+.agent-scroll-bottom:focus-visible {
+  border-color: var(--ink);
+  outline: 1.5px solid var(--ink);
+  outline-offset: 2px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .agent-scroll-bottom {
+    background: var(--panel, var(--wash));
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .5);
+  }
+
+  :root:not([data-theme="light"]) .agent-scroll-bottom:hover {
+    background: color-mix(in srgb, var(--ink) 10%, var(--wash));
+  }
+}
+
+:root[data-theme="dark"] .agent-scroll-bottom {
+  background: var(--panel, var(--wash));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .5);
+}
+
+:root[data-theme="dark"] .agent-scroll-bottom:hover {
+  background: color-mix(in srgb, var(--ink) 10%, var(--wash));
+}
+
+@media (pointer: coarse) {
+  .agent-scroll-bottom {
+    width: 34px;
+    height: 34px;
+  }
 }
 
 .agent-empty {
@@ -2412,6 +2488,7 @@ tr.position-detail.agent-focused-row .ledger {
   .agent-card-arrow,
   .agent-card-row-btn,
   .agent-composer-box,
+  .agent-scroll-bottom,
   .agent-md a,
   .agent-step-trigger,
   .agent-step-chevron,
