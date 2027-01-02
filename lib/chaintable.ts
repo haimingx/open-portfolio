@@ -1,10 +1,11 @@
 import 'server-only';
 import { isAddress } from 'viem';
-import pkg from '../package.json';
+import { buildChaintableClientHeaders } from './chaintable-headers';
 import { API_ORIGIN } from './data-sources';
 
+export { buildChaintableClientHeaders, type ChaintableClientHeaders } from './chaintable-headers';
+
 const BASE = process.env.CHAINTABLE_API_BASE ?? API_ORIGIN;
-const USER_AGENT = `open-portfolio/${pkg.version}`;
 // 403 with 40200/40201 means the key's account is out of balance or quota and anonymous access still works; other 403s are permission errors that anonymous access would not fix.
 const KEY_FALLBACK_CODES = new Set([40200, 40201]);
 // Rendering waits on the server, so a longer Retry-After fails at once and the page shows the partial result.
@@ -66,7 +67,7 @@ export function parseRetryAfterMs(header: string | null, nowMs = Date.now()): nu
 async function request<T>(path: string, body?: unknown, useKey = true, attempt = 0): Promise<T> {
   await take();
   const key = useKey ? process.env.CHAINTABLE_API_KEY : undefined;
-  const headers: Record<string, string> = { 'User-Agent': USER_AGENT };
+  const headers: Record<string, string> = { ...buildChaintableClientHeaders() };
   if (key) headers['API-Key'] = key;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch(`${BASE}${path}`, {

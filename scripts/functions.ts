@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import extra from '../data/tokens.extra.json';
+import { buildChaintableClientHeaders } from '../lib/chaintable-headers';
 import { API_ORIGIN } from '../lib/data-sources';
 
 // Paths are relative to the repository root, where the scripts run. value_at values wallet history; the other two serve the
@@ -46,9 +47,13 @@ function functionCode(id: string): string {
 }
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { ...buildChaintableClientHeaders() };
+  const key = process.env.CHAINTABLE_API_KEY;
+  if (key) headers['API-Key'] = key;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch(`${API_ORIGIN}${path}`, {
     method: body === undefined ? 'GET' : 'POST',
-    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   const payload = await res.json().catch(() => null) as { code: number; message: string; data: T } | null;
