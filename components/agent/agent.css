@@ -743,6 +743,11 @@ html.agent-overlay-open {
   50% { opacity: .28; }
 }
 
+@keyframes agent-reasoning-breath {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .55; }
+}
+
 .agent-tools-live,
 .agent-status-shimmer {
   display: inline-flex;
@@ -801,6 +806,14 @@ html.agent-overlay-open {
 
 .agent-step-trigger:hover {
   color: var(--ink);
+}
+
+.agent-reasoning-live {
+  gap: 7px;
+}
+
+.agent-reasoning-live > span:not(.agent-tools-dot) {
+  animation: agent-reasoning-breath 1.8s ease-in-out infinite;
 }
 
 .agent-step-chevron {
@@ -2389,7 +2402,8 @@ tr.position-detail.agent-focused-row .ledger {
 @media (prefers-reduced-motion: reduce) {
   .agent-drawer,
   .agent-brand-icon.is-streaming,
-  .agent-tools-dot {
+  .agent-tools-dot,
+  .agent-reasoning-live > span:not(.agent-tools-dot) {
     animation: none;
   }
 

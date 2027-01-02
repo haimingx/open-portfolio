@@ -145,7 +145,9 @@ Everything is optional. See [`.env.example`](.env.example).
 | `TRENDING_EXCLUDE` | Comma-separated addresses to keep off the trending ranking |
 | `AI_API_KEY` | OpenAI-compatible provider key; enables the built-in Assistant and live web search (hidden when unset) |
 | `AI_BASE_URL` | OpenAI-compatible API base URL (defaults to `https://api.prod.adaptionlabs.ai/api/v1`) |
-| `AI_MODEL`, `AI_FAST_MODEL`, `AI_REASONING_MODEL` | Model IDs for the default (`gemma-4-31b-it`), fast (defaults to `AI_MODEL`), and reasoning (`qwen4-35b-a3b`) slots |
+| `AI_MODEL` | Primary chat and web-search model ID (defaults to `gemma-4-31b-it`; e.g. `deepseek-v4.1-flash-1017`) |
+| `AI_REASONING_EFFORT` | Optional reasoning effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`); omitted from upstream requests when unset for non-reasoning model compatibility |
+| `AI_FAST_MODEL`, `AI_REASONING_MODEL` | Optional overrides for the fast and reasoning slots (both default to `AI_MODEL` when unset) |
 | `DATABASE_URL_POOLED`, `DATABASE_URL`, `POSTGRES_URL` | Postgres URLs for persistent Assistant sessions and auth; runtime prefers `DATABASE_URL_POOLED` (falling back to `DATABASE_URL` / `POSTGRES_URL`), while `npm run db:migrate` uses direct `DATABASE_URL` / `POSTGRES_URL` (in-memory store when unset) |
 | `AGENT_ANON_SECRET` | Secret signing the HttpOnly anonymous Assistant session cookie (falls back to `BETTER_AUTH_SECRET`, or an ephemeral per-process secret) |
 | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | Better Auth signing secret and canonical app URL for optional OAuth sign-in (disables OAuth when unset) |
@@ -174,7 +176,7 @@ A wallet appears after at least two visitors, and the ranking refreshes every fe
 
 ### Assistant, persistence & auth
 
-Set `AI_API_KEY` (and optionally `AI_BASE_URL`, `AI_MODEL`, `AI_FAST_MODEL`, and `AI_REASONING_MODEL`) to enable the built-in Assistant. Without Postgres, chat sessions stay in memory for the life of the process.
+Set `AI_API_KEY` (and optionally `AI_BASE_URL`, `AI_MODEL`, and `AI_REASONING_EFFORT`) to enable the built-in Assistant. Without Postgres, chat sessions stay in memory for the life of the process.
 
 To persist sessions across cold starts, connect Postgres (`DATABASE_URL_POOLED` for runtime; direct `DATABASE_URL` or `POSTGRES_URL` for `npm run db:migrate`) and set `AGENT_ANON_SECRET` so anonymous cookies stay valid across deploys. Add `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, and `GOOGLE_*` or `TWITTER_*` OAuth credentials to let visitors sign in and merge anonymous history across devices. Set `CRON_SECRET` so the daily [`vercel.json`](vercel.json) cron (`GET /api/agent/cron/prune` at `03:00` UTC) prunes anonymous sessions older than 30 days.
 

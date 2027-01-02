@@ -205,23 +205,44 @@ export function AgentMessages({
         const isLastMessage = msgIdx === messagesWithCards.length - 1;
         const { segments, hasAnyTool, hasActiveTool, hasAnswerText } = buildTimeline(message);
         const visibleCards = dedupeCards(cards);
+        const isTrailingReasoningLive =
+          isLastMessage &&
+          isStreaming &&
+          segments[segments.length - 1]?.kind === 'reasoning';
         const showEmptyThinking = isLastMessage && isStreaming && segments.length === 0;
         const showSynthesizing =
-          isLastMessage && isStreaming && hasAnyTool && !hasActiveTool && !hasAnswerText;
+          isLastMessage &&
+          isStreaming &&
+          hasAnyTool &&
+          !hasActiveTool &&
+          !hasAnswerText &&
+          !isTrailingReasoningLive;
 
         return (
           <div className="agent-msg agent-msg-assistant" key={message.id} data-role="assistant">
-            {segments.map((seg) => {
+            {segments.map((seg, segIdx) => {
               if (seg.kind === 'reasoning') {
                 if (!seg.text.trim()) return null;
+                const isLiveReasoning =
+                  isTrailingReasoningLive && segIdx === segments.length - 1;
                 return (
                   <details
                     key={seg.id}
                     className="agent-reasoning"
                     data-testid="agent-reasoning"
+                    data-streaming={isLiveReasoning ? 'true' : undefined}
                   >
-                    <summary className="agent-step-trigger">
-                      <span>Thinking</span>
+                    <summary
+                      className={
+                        isLiveReasoning
+                          ? 'agent-step-trigger agent-reasoning-live'
+                          : 'agent-step-trigger'
+                      }
+                    >
+                      {isLiveReasoning && (
+                        <span className="agent-tools-dot" aria-hidden="true" />
+                      )}
+                      <span>{isLiveReasoning ? 'Thinking\u2026' : 'Thought'}</span>
                       <ChevronIcon />
                     </summary>
                     <div className="agent-reasoning-body">{seg.text}</div>
