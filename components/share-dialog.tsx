@@ -9,8 +9,8 @@ import { CardPicker } from './card-picker';
 import { ShareTools } from './share-tools';
 
 // The dialog every card is shared from: its preview, its layout and style, and the actions on it.
-export function ShareFrame({ title, tabs, card, onCardChange, imageFor, preloadKey, url, post, fileName, alt, onClose }: {
-  title: string; tabs?: ReactNode; card: CardStyle; onCardChange: (card: CardStyle) => void; imageFor: (card: CardStyle) => string; preloadKey: string; url: string; post: string; fileName: string; alt: string; onClose: () => void;
+export function ShareFrame({ title, tabs, card, onCardChange, imageFor, preloadKey, url, post, fileName, alt, onClose, hidePicker = false }: {
+  title: string; tabs?: ReactNode; card: CardStyle; onCardChange: (card: CardStyle) => void; imageFor: (card: CardStyle) => string; preloadKey: string; url: string; post: string; fileName: string; alt: string; onClose: () => void; hidePicker?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const copyButton = useRef<HTMLButtonElement>(null);
@@ -26,7 +26,7 @@ export function ShareFrame({ title, tabs, card, onCardChange, imageFor, preloadK
   // Once the current style has loaded, preload the others in the background so switching hits the browser cache.
   const preloaded = useRef(new Set<string>());
   useEffect(() => {
-    if (loading || preloaded.current.has(preloadKey)) return;
+    if (hidePicker || loading || preloaded.current.has(preloadKey)) return;
     preloaded.current.add(preloadKey);
     for (const style of CARD_STYLES) if (imageFor(style) !== shown) new Image().src = imageFor(style);
   });
@@ -45,7 +45,7 @@ export function ShareFrame({ title, tabs, card, onCardChange, imageFor, preloadK
           {/* eslint-disable-next-line @next/next/no-img-element -- rendered per style by the card route, which sets cache headers */}
           <img src={image} alt={`Share card: ${alt}`} width={1200} height={630} onLoad={() => setShown(image)} onError={() => setShown(image)} />
         </div>
-        <CardPicker card={card} onChange={onCardChange} />
+        {!hidePicker && <CardPicker card={card} onChange={onCardChange} />}
         <ShareTools url={url} image={image} post={post} copyRef={copyButton} alt={alt} fileName={fileName} />
       </div>
     </dialog>

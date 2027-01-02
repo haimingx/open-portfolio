@@ -1,0 +1,534 @@
+/* Swiss-editorial Strata styling for custom portfolio pages (/p/[slug]). */
+
+.cp-page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.cp-top-stamp {
+  margin-left: 4px;
+  font-size: 13.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cp-lead {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 40px var(--gutter) 36px;
+  background: var(--lead-bg, none);
+  border-bottom: 1px solid var(--rule);
+}
+
+.cp-lead-minimal {
+  padding: 28px var(--gutter) 24px;
+}
+
+.cp-wallets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cp-wallet-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--paper) 75%, transparent);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: border-color 120ms ease;
+}
+
+.cp-wallet-pill:hover {
+  border-color: var(--ink);
+}
+
+.cp-wallet-pill-primary {
+  background: var(--l7);
+  border-color: var(--l7);
+  color: var(--f7);
+}
+
+.cp-wallet-pill-addr {
+  font-weight: 400;
+  opacity: 0.72;
+}
+
+.cp-title {
+  margin: 0;
+  font-size: clamp(28px, 4.2cqi, 46px);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.cp-subtitle {
+  margin: 0;
+  max-width: 70ch;
+  font-size: 17px;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.cp-hero-figure {
+  margin: 4px 0 0;
+  font-size: clamp(40px, 7.5cqi, 84px);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-weight: 500;
+}
+
+.cp-hero-note {
+  margin: 4px 0 0;
+  max-width: 72ch;
+  font-size: 16px;
+  color: var(--muted);
+}
+
+.cp-hero-curve {
+  margin-top: 8px;
+  max-width: 720px;
+}
+
+.cp-hero-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 28px;
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.cp-hero-compare-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cp-hero-compare-label {
+  font-size: 14px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-hero-compare-value {
+  font-size: clamp(28px, 4.8cqi, 52px);
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+
+.cp-hero-compare-meta {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.cp-warning {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--health-low);
+}
+
+.cp-body {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 48px;
+  padding: 40px var(--gutter) 0;
+}
+
+.cp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.cp-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ink);
+}
+
+.cp-section-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.cp-section-meta {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+/* 1. KPI Strip */
+.cp-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  border-top: 1px solid var(--rule);
+  border-left: 1px solid var(--rule);
+}
+
+.cp-kpi-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px;
+  border-right: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.cp-kpi-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.cp-kpi-value {
+  font-size: clamp(22px, 2.8cqi, 30px);
+  line-height: 1.15;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.cp-kpi-value.tone-positive {
+  color: #0f8a54;
+}
+
+.cp-kpi-value.tone-negative {
+  color: var(--health-low);
+}
+
+.cp-kpi-value.tone-low {
+  color: var(--health-low);
+}
+
+.cp-kpi-value.tone-critical {
+  color: var(--health-critical);
+}
+
+.cp-kpi-sub {
+  font-size: 13px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 2. Chain Strata */
+.cp-strata-full {
+  margin-inline: calc(var(--gutter) * -1);
+}
+
+.cp-strata-full .layer,
+.cp-strata-full .others {
+  cursor: default;
+}
+
+.cp-strata-full .layer:hover,
+.cp-strata-full .others:hover {
+  filter: none;
+}
+
+.cp-strata-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cp-strata-bar {
+  display: flex;
+  width: 100%;
+  height: 18px;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  background: var(--wash);
+}
+
+.cp-strata-bar-seg {
+  height: 100%;
+  min-width: 2px;
+}
+
+.cp-strata-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px 20px;
+}
+
+.cp-strata-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: 14.5px;
+}
+
+.cp-strata-legend-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cp-swatch-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 1px;
+}
+
+/* 3. Trend Chart */
+.cp-trend-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.cp-trend-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.cp-stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cp-stat-label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.cp-stat-value {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+/* 4. Holdings Table */
+.cp-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.cp-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  font-size: 14.5px;
+}
+
+.cp-table th {
+  padding: 0 0 8px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cp-table th:first-child,
+.cp-table td:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.cp-table td {
+  padding: 10px 0 10px 12px;
+  border-top: 1px solid var(--rule);
+  text-align: right;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.cp-table td:first-child {
+  white-space: normal;
+}
+
+.cp-subhead {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+/* 5. DeFi Risk */
+.cp-risk-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--rule);
+}
+
+.cp-risk-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) auto auto auto;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: 14.5px;
+}
+
+.cp-risk-healthy {
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  background: var(--wash);
+  font-size: 14.5px;
+  color: var(--muted);
+}
+
+/* 6. Wallet Compare */
+.cp-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.cp-compare-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 18px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  min-width: 0;
+}
+
+.cp-compare-name {
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-compare-name:hover {
+  text-decoration: underline;
+}
+
+.cp-compare-val {
+  font-size: clamp(22px, 3cqi, 32px);
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+}
+
+.cp-compare-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.cp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cp-chip {
+  padding: 2px 8px;
+  border: 1px solid var(--rule);
+  background: var(--wash);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* 7. Narrative */
+.cp-narrative {
+  max-width: 72ch;
+}
+
+.cp-narrative-callout {
+  max-width: 76ch;
+  padding: 16px 20px;
+  border-left: 2px solid var(--ink);
+  background: var(--wash);
+}
+
+.cp-empty {
+  margin: 0;
+  padding: 14px 0;
+  font-size: 14.5px;
+  color: var(--muted);
+}
+
+/* Footer CTA */
+.cp-footer {
+  margin-top: 64px;
+  flex-wrap: wrap;
+  height: auto;
+  padding: 18px var(--gutter) 24px;
+}
+
+.cp-footer-cta {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+@container page (max-width: 680px) {
+  .cp-top-stamp {
+    display: none;
+  }
+
+  .cp-lead {
+    padding: 28px var(--gutter) 24px;
+  }
+
+  .cp-body {
+    gap: 36px;
+    padding-top: 28px;
+  }
+
+  .cp-hero-compare,
+  .cp-compare-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cp-risk-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .cp-hide-compact {
+    display: none;
+  }
+}
